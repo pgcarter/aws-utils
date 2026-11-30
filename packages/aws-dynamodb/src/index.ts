@@ -106,6 +106,13 @@ export type SkCondition =
 type BaseQueryParams = {
   sk?: SkCondition;
   limit?: number;
+  /**
+   * Sort-key traversal order, passed through as DynamoDB's `ScanIndexForward`.
+   * `true` (the DynamoDB default) returns ascending sort-key order; `false`
+   * returns descending. `limit` applies after ordering, so
+   * `{ scanIndexForward: false, limit: 1 }` yields the item with the highest sort key.
+   */
+  scanIndexForward?: boolean;
 };
 
 type IndexQueryParams<A extends BaseEntity, I extends IndexName> = {
@@ -382,7 +389,7 @@ export const createDynamoClient = <
           throw error;
         }
       }) as EntityOperations<E[typeof key], Actor>['delete'],
-      pagedQuery: async ({ pk, sk, index, limit }) => {
+      pagedQuery: async ({ pk, sk, index, limit, scanIndexForward }) => {
         const pkAttr = index ? `${index}PK` : 'PK';
         const skAttr = index ? `${index}SK` : 'SK';
         const keyCond = buildKeyCondition(pkAttr, skAttr, pk, sk);
@@ -403,6 +410,7 @@ export const createDynamoClient = <
               ExpressionAttributeNames: names,
               ExpressionAttributeValues: values,
               ExclusiveStartKey: exclusiveStartKey,
+              ScanIndexForward: scanIndexForward,
             }),
           );
 
