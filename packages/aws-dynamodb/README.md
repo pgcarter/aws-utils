@@ -137,7 +137,17 @@ const users = await db.user.pagedQuery({
   sk: { between: ['a', 'm'] },
   limit: 50,
 });
+
+// newest-first — pass scanIndexForward: false to reverse sort-key order
+const latestOrders = await db.order.pagedQuery({
+  pk: 'USER#1',
+  sk: { beginsWith: 'ORDER#' },
+  scanIndexForward: false,
+  limit: 10,
+});
 ```
+
+`scanIndexForward` maps to DynamoDB's `ScanIndexForward`: omitted or `true` returns items in ascending sort-key order, `false` in descending. `limit` applies after ordering, so the example above returns the 10 orders with the highest sort keys.
 
 `sk` accepts one of:
 

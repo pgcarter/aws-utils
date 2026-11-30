@@ -111,6 +111,47 @@ describe('query', () => {
       sk: { beginsWith: 'a' },
     });
   });
+
+  describe('scanIndexForward', () => {
+    beforeAll(async () => {
+      for (const suffix of ['b', 'a', 'c']) {
+        await db.user.put(
+          makeUser({ PK: `USER#sif-${suffix}`, GSI1SK: `sif-${suffix}`, name: `Sif ${suffix}` }),
+        );
+      }
+    });
+    const sortKeys = (items: { GSI1SK?: string }[]) => items.map((i) => i.GSI1SK);
+
+    it('returns items in ascending sort-key order by default', async () => {
+      const items = await db.user.pagedQuery({
+        index: 'GSI1',
+        pk: 'USERS',
+        sk: { beginsWith: 'sif-' },
+      });
+      expect(sortKeys(items)).toEqual(['sif-a', 'sif-b', 'sif-c']);
+    });
+
+    it('returns items in descending sort-key order when false', async () => {
+      const items = await db.user.pagedQuery({
+        index: 'GSI1',
+        pk: 'USERS',
+        sk: { beginsWith: 'sif-' },
+        scanIndexForward: false,
+      });
+      expect(sortKeys(items)).toEqual(['sif-c', 'sif-b', 'sif-a']);
+    });
+
+    it('applies limit after ordering, so descending + limit returns the last items', async () => {
+      const items = await db.user.pagedQuery({
+        index: 'GSI1',
+        pk: 'USERS',
+        sk: { beginsWith: 'sif-' },
+        scanIndexForward: false,
+        limit: 2,
+      });
+      expect(sortKeys(items)).toEqual(['sif-c', 'sif-b']);
+    });
+  });
 });
 
 describe('update', () => {
