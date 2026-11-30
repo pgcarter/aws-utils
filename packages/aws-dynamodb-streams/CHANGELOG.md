@@ -1,5 +1,12 @@
 # @bm8/aws-dynamodb-streams
 
+## 0.3.0
+
+### Patch Changes
+
+- Updated dependencies [6bfe4fd]
+  - @bm8/aws-dynamodb@0.3.0
+
 ## 0.2.0
 
 ### Patch Changes
