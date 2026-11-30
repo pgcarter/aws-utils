@@ -1,7 +1,9 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CliConfig, CliDeps } from '../../src/cli/commands';
-import { dispatch } from '../../src/cli/commands';
+import { defaultDeps, dispatch, runNew } from '../../src/cli/commands';
 import { noopLogger } from '../../src/logger';
 
 const config: CliConfig = {
@@ -19,6 +21,7 @@ const makeDeps = (overrides: Partial<CliDeps> = {}): CliDeps => ({
   repair: vi.fn(async () => {}),
   forceUnlock: vi.fn(async () => true),
   writeFile: vi.fn(async () => {}),
+  listMigrations: vi.fn(async () => []),
   logger: noopLogger,
   now: () => NOW,
   ...overrides,
@@ -55,11 +58,33 @@ describe('dispatch — args mapped onto core options', () => {
     const deps = makeDeps();
     await dispatch({ kind: 'new', description: 'backfill user status' }, config, deps);
 
-    const expectedPath = join('/abs/migrations', '20260613T1430__backfill-user-status.ts');
+    const expectedPath = join('/abs/migrations', '20260613T143000__backfill-user-status.ts');
+    expect(deps.listMigrations).toHaveBeenCalledWith('/abs/migrations');
     expect(deps.writeFile).toHaveBeenCalledTimes(1);
     const [path, contents] = (deps.writeFile as ReturnType<typeof vi.fn>).mock.calls[0]!;
     expect(path).toBe(expectedPath);
     expect(contents).toContain('export const up = async ({ db }) =>');
+  });
+
+  it('new skips to the next free second when the id is already taken (#32)', async () => {
+    const deps = makeDeps({
+      listMigrations: vi.fn(async () => [
+        '20260613T143000__first.ts',
+        '20260613T143001__second.ts',
+        'README.md',
+      ]),
+    });
+    const path = await runNew({ kind: 'new', description: 'third' }, config, deps);
+
+    expect(path).toBe(join('/abs/migrations', '20260613T143002__third.ts'));
+  });
+
+  it('new treats a legacy minute id as taken only for that exact id', async () => {
+    // A minute-level id from before seconds were added does not collide with
+    // a seconds id, and still sorts before it.
+    const deps = makeDeps({ listMigrations: vi.fn(async () => ['20260613T1430__legacy.ts']) });
+    const path = await runNew({ kind: 'new', description: 'next' }, config, deps);
+    expect(path).toBe(join('/abs/migrations', '20260613T143000__next.ts'));
   });
 
   it('repair maps the parsed mode onto the core repair primitive', async () => {
@@ -82,5 +107,20 @@ describe('dispatch — args mapped onto core options', () => {
       tableName: 'my-table',
       dynamoClient: config.dynamoClient,
     });
+  });
+});
+
+describe('defaultDeps.writeFile', () => {
+  it('never overwrites an existing file (#32)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dynamodb-migrate-'));
+    try {
+      const path = join(dir, '20260613T143000__x.ts');
+      const { writeFile } = defaultDeps();
+      await writeFile(path, 'original');
+      await expect(writeFile(path, 'replacement')).rejects.toMatchObject({ code: 'EEXIST' });
+      expect(await readFile(path, 'utf8')).toBe('original');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

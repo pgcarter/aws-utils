@@ -149,3 +149,27 @@ export class LockReleaseError extends Error {
     this.name = 'LockReleaseError';
   }
 }
+
+/**
+ * Thrown by discovery when two files in the migrations directory share an id
+ * (the timestamp prefix). The id is the ledger's sort key, so running both would
+ * apply the second one's `up` — changing data — and then fail to record it.
+ * Discovery refuses up front, before anything runs. Rename one of the files to
+ * give it a unique, correctly ordered timestamp.
+ */
+export class DuplicateMigrationIdError extends Error {
+  /** The id shared by more than one file. */
+  readonly id: string;
+  /** Every filename carrying that id, in directory-sorted order. */
+  readonly names: string[];
+
+  constructor(id: string, names: string[]) {
+    super(
+      `Multiple migration files share the id ${id}: ${names.join(', ')}. ` +
+        `Each migration needs a unique timestamp prefix; rename all but one.`,
+    );
+    this.name = 'DuplicateMigrationIdError';
+    this.id = id;
+    this.names = names;
+  }
+}

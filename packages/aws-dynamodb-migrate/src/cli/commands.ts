@@ -1,6 +1,7 @@
-import { writeFile as fsWriteFile } from 'node:fs/promises';
+import { readdir, writeFile as fsWriteFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { parseMigrationFilename } from '../discovery.js';
 import type { MigrationLogger } from '../logger.js';
 import { repair as coreRepair } from '../repair.js';
 import { runMigrations as coreRunMigrations } from '../runMigrations.js';
@@ -36,7 +37,10 @@ export interface CliDeps {
   status: typeof coreStatus;
   repair: typeof coreRepair;
   forceUnlock: typeof coreForceUnlock;
+  /** Must refuse to overwrite an existing file (the default writes with the `wx` flag). */
   writeFile: (path: string, contents: string) => Promise<void>;
+  /** Filenames in the migrations directory, so `new` can avoid ids already taken. */
+  listMigrations: (dir: string) => Promise<string[]>;
   logger: MigrationLogger;
   now: () => Date;
 }
@@ -46,7 +50,8 @@ export const defaultDeps = (): CliDeps => ({
   status: coreStatus,
   repair: coreRepair,
   forceUnlock: coreForceUnlock,
-  writeFile: (path, contents) => fsWriteFile(path, contents, 'utf8'),
+  writeFile: (path, contents) => fsWriteFile(path, contents, { encoding: 'utf8', flag: 'wx' }),
+  listMigrations: (dir) => readdir(dir),
   logger: consoleLogger,
   now: () => new Date(),
 });
@@ -92,7 +97,12 @@ const runNew = async (
   config: CliConfig,
   deps: CliDeps,
 ): Promise<string> => {
-  const { filename, contents } = scaffoldMigration(command.description, deps.now());
+  const takenIds = new Set(
+    (await deps.listMigrations(config.migrationsDir))
+      .map(parseMigrationFilename)
+      .flatMap((m) => (m ? [m.id] : [])),
+  );
+  const { filename, contents } = scaffoldMigration(command.description, deps.now(), takenIds);
   const path = join(config.migrationsDir, filename);
   await deps.writeFile(path, contents);
   deps.logger.info(`created ${path}`);
