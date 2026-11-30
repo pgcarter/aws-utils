@@ -28,8 +28,11 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
+      # Trusted publishing needs npm >= 11.5.1. Pinned to 11 rather than `latest`:
+      # npm 12 rejects unknown CLI flags, and `pnpm publish` (via changeset publish)
+      # forwards `--no-git-checks` to npm, so every publish fails with EUNKNOWNCONFIG.
       - name: Upgrade npm for trusted publishing
-        run: npm install -g npm@latest
+        run: npm install -g npm@11
 
       - run: pnpm install --frozen-lockfile
 
