@@ -723,6 +723,8 @@ describe('runMigrations', () => {
       const report = await status({ tableName, dynamoClient: rawClient, migrationsDir });
 
       expect(report.lock).toMatchObject({ held: true, actor: 'deploy-7', acquiredAt: NOW });
+      // The lock row shares the ledger partition but is not a migration.
+      expect(report.migrations.map((m) => m.id)).toEqual([BACKFILL_ID, CAPITALIZE_ID]);
       // Read-only: the seeded lock and an empty ledger are untouched.
       expect(await readLockRow()).toMatchObject({ actor: 'deploy-7' });
       expect(await readLedgerRow(BACKFILL_ID)).toBeUndefined();

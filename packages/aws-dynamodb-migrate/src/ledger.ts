@@ -9,8 +9,8 @@ export type LedgerStatus = 'applied' | 'failed';
 
 /**
  * A ledger row: the durable record that a migration ran against this table.
- * Lives in the target table's `DB_MIGRATE` partition; the `type` discriminator
- * keeps it out of users' entity queries.
+ * Lives in the target table's `DB_MIGRATE` partition, alongside the lock row;
+ * read it with {@link readLedger}, which separates the two by `type`.
  */
 export type LedgerAttrs = {
   PK: typeof LEDGER_PK;
@@ -50,3 +50,10 @@ export const createLedgerClient = (
     client: dynamoClient,
     getActor: () => actor,
   });
+
+/**
+ * Every ledger row in the `DB_MIGRATE` partition. `pagedQuery` applies no type
+ * filter, and the lock row shares this partition, so rows are kept by `type`.
+ */
+export const readLedger = async (ledger: LedgerClient) =>
+  (await ledger.ledger.pagedQuery({ pk: LEDGER_PK })).filter((row) => row.type === LEDGER_PK);

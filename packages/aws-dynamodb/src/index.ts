@@ -105,6 +105,10 @@ export type SkCondition =
 
 type BaseQueryParams = {
   sk?: SkCondition;
+  /**
+   * Maximum number of items to return: a positive integer, sent to DynamoDB as
+   * `Limit`. Omit to read every matching item. Other values throw a `RangeError`.
+   */
   limit?: number;
   /**
    * Sort-key traversal order, passed through as DynamoDB's `ScanIndexForward`.
@@ -392,10 +396,10 @@ export const createDynamoClient = <
       pagedQuery: async ({ pk, sk, index, limit, scanIndexForward }) => {
         const pkAttr = index ? `${index}PK` : 'PK';
         const skAttr = index ? `${index}SK` : 'SK';
+        if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) {
+          throw new RangeError(`pagedQuery: limit must be a positive integer, got ${limit}`);
+        }
         const keyCond = buildKeyCondition(pkAttr, skAttr, pk, sk);
-
-        const names = { ...keyCond.names, '#type': 'type' };
-        const values = { ...keyCond.values, ':type': def.type };
 
         const results: ResolvedEntity<E[typeof key], Actor>[] = [];
         let exclusiveStartKey: Record<string, unknown> | undefined;
@@ -406,13 +410,12 @@ export const createDynamoClient = <
               TableName: tableName,
               IndexName: index,
               KeyConditionExpression: keyCond.expression,
-              FilterExpression: '#type = :type',
-              ExpressionAttributeNames: names,
-              ExpressionAttributeValues: values,
+              ExpressionAttributeNames: keyCond.names,
+              ExpressionAttributeValues: keyCond.values,
               ExclusiveStartKey: exclusiveStartKey,
               ScanIndexForward: scanIndexForward,
-              // DynamoDB applies Limit before the type filter, so a page can come
-              // back short; the loop keeps paging until `limit` items are collected.
+              // A page can still stop short of Limit at DynamoDB's 1 MB cap; the
+              // loop keeps paging until `limit` items are collected.
               Limit: limit === undefined ? undefined : limit - results.length,
             }),
           );
