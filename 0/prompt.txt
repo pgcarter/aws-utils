@@ -1,0 +1,5 @@
+for pagedQuery I think we should remove thr default filter on type and limit attribute is an integer or undefined
+
+---
+
+I does not make sense to do paged query with a type filter so we should remove it
