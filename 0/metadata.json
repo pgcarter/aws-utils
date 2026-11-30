@@ -1,0 +1,30 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M8P087MF01XFS1MB1B0YYGYN",
+  "session_id": "2e9a5086-4a1a-4732-b67a-6ec19303efeb",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-30T10:33:18.727561Z",
+  "branch": "feat/dynamodb-scan-index-forward",
+  "checkpoints_count": 4,
+  "save_step_count": 4,
+  "files_touched": [
+    ".changeset/dynamodb-scan-index-forward.md",
+    "packages/aws-dynamodb/README.md",
+    "packages/aws-dynamodb/src/index.ts",
+    "packages/aws-dynamodb/test/dbclient.test.ts"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "ceb5cf0c4bf6",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 62,
+    "cache_creation_tokens": 37137,
+    "cache_read_tokens": 1395708,
+    "output_tokens": 9594,
+    "api_call_count": 28
+  },
+  "session_metrics": {
+    "turn_count": 4
+  }
+}
