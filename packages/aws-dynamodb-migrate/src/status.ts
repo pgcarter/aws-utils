@@ -6,6 +6,7 @@ import {
   DEFAULT_ACTOR,
   LEDGER_PK,
   type LedgerActor,
+  readLedger,
 } from './ledger.js';
 import { createLockClient, LOCK_SK } from './lock.js';
 
@@ -68,7 +69,7 @@ export const status = async (options: StatusOptions): Promise<StatusReport> => {
   const lockClient = createLockClient(tableName, dynamoClient, actor);
 
   const discovered = discoverMigrations(await readdir(migrationsDir));
-  const ledgerRows = await ledger.ledger.pagedQuery({ pk: LEDGER_PK });
+  const ledgerRows = await readLedger(ledger);
 
   const rowById = new Map(ledgerRows.map((row) => [row.SK, row]));
   const nameById = new Map(discovered.map((m) => [m.id, m.name]));

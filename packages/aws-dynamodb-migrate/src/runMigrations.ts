@@ -20,6 +20,7 @@ import {
   DEFAULT_ACTOR,
   LEDGER_PK,
   type LedgerActor,
+  readLedger,
 } from './ledger.js';
 import { acquireLock, createLockClient, releaseLock } from './lock.js';
 import { noopLogger, type MigrationLogger } from './logger.js';
@@ -225,7 +226,7 @@ const applyPending = async <TClient>({
   const entries = await readdir(migrationsDir);
   const discovered = discoverMigrations(entries);
 
-  const ledgerRows = await ledger.ledger.pagedQuery({ pk: LEDGER_PK });
+  const ledgerRows = await readLedger(ledger);
 
   // A prior `failed` row halts the whole line until a human repairs it: refuse
   // to apply anything (even unrelated newer migrations) while one stands. Report

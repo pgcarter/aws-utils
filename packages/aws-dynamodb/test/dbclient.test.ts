@@ -160,8 +160,8 @@ describe('query', () => {
           makeUser({ PK: `USER#lim-${suffix}`, GSI1SK: `lim-${suffix}`, name: `Lim ${suffix}` }),
         );
       }
-      // Foreign-type items interleaved on the same GSI partition: DynamoDB counts
-      // them toward Limit before the type filter drops them.
+      // Foreign-type items interleaved on the same GSI partition: pagedQuery
+      // returns them too, since it applies no type filter.
       const doc = DynamoDBDocumentClient.from(rawClient);
       for (const suffix of ['b', 'd']) {
         await doc.send(
@@ -205,15 +205,54 @@ describe('query', () => {
       }
     });
 
-    it('still returns limit matching items when filtered-out items consume pages', async () => {
+    it('returns items of every type in the partition, with no type filter', async () => {
+      const items = await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS', sk: { beginsWith: 'lim-' } });
+      expect(items.map((i) => [i.GSI1SK, i.type])).toEqual([
+        ['lim-a', 'USER'],
+        ['lim-b', 'OTHER'],
+        ['lim-c', 'USER'],
+        ['lim-d', 'OTHER'],
+        ['lim-e', 'USER'],
+      ]);
+    });
+
+    it('sends no FilterExpression', async () => {
+      const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send');
+      try {
+        await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS', sk: { beginsWith: 'lim-' } });
+        expect(send).toHaveBeenCalled();
+        for (const [cmd] of send.mock.calls) {
+          expect(cmd.input).not.toHaveProperty('FilterExpression', expect.anything());
+        }
+      } finally {
+        send.mockRestore();
+      }
+    });
+
+    it('returns exactly limit items, whatever their type', async () => {
       const items = await db.user.pagedQuery({
         index: 'GSI1',
         pk: 'USERS',
         sk: { beginsWith: 'lim-' },
         limit: 3,
       });
-      expect(items.map((i) => i.GSI1SK)).toEqual(['lim-a', 'lim-c', 'lim-e']);
+      expect(items.map((i) => i.GSI1SK)).toEqual(['lim-a', 'lim-b', 'lim-c']);
     });
+
+    it.each([0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY])(
+      'rejects limit %s without querying',
+      async (limit) => {
+        const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send');
+        try {
+          await expect(
+            db.user.pagedQuery({ index: 'GSI1', pk: 'USERS', limit }),
+          ).rejects.toThrow(/limit must be a positive integer/);
+          expect(send).not.toHaveBeenCalled();
+        } finally {
+          send.mockRestore();
+        }
+      },
+    );
   });
 });
 

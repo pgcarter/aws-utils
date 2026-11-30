@@ -13,7 +13,7 @@ export const LOCK_SK = 'LOCK' as const;
  * means a run is in progress. Carries who took it and when, so a stale lock left
  * by a crashed run can be attributed before it is force-cleared, plus a `runId`
  * unique to the run that took it, so a run only ever releases its own lock. Its own `type`
- * discriminator (`DB_MIGRATE_LOCK`) keeps it out of the ledger's `pagedQuery`.
+ * discriminator (`DB_MIGRATE_LOCK`) lets `readLedger` tell it apart from ledger rows.
  */
 export type LockAttrs = {
   PK: typeof LEDGER_PK;

@@ -11,7 +11,7 @@ pnpm add @bm8/aws-dynamodb
 ## Concepts
 
 - **Single table.** All entities live in one table keyed by `PK` / `SK`.
-- **Type discriminator.** Every item carries a `type` attribute set from the entity definition. Queries automatically filter by `type`, so a `pagedQuery` on the `user` entity will not return `order` items that happen to share a partition.
+- **Type discriminator.** Every item carries a `type` attribute set from the entity definition. `get`, `update` and `delete` check it, so they only touch items of their own entity. `pagedQuery` does **not** filter by `type`: it returns every item matched by the key condition, so design keys so a query only matches the entity you want, or check `type` yourself.
 - **GSIs.** Supported index names are `GSI1` and `GSI2`. Declaring an index on an entity surfaces `GSI1PK` / `GSI1SK` (etc.) as typed attributes you can write and query against.
 
 ## Defining entities
@@ -121,7 +121,7 @@ await db.user.upsert(
 
 ### `pagedQuery(params)`
 
-Queries the base table or a GSI, paginating through `LastEvaluatedKey` and returning the accumulated results. A `type` filter is always applied so cross-entity items in the same partition are excluded.
+Queries the base table or a GSI, paginating through `LastEvaluatedKey` and returning the accumulated results. No `type` filter is applied: items of other entities that match the key condition are returned too, and are typed as this entity. Narrow with `sk` (e.g. `beginsWith: 'ORDER#'`) when a partition holds several entities.
 
 ```ts
 // base table — all orders for a user
@@ -158,7 +158,7 @@ const latestOrders = await db.order.pagedQuery({
 { lt: string } | { lte: string } | { gt: string } | { gte: string }
 ```
 
-`limit` is sent to DynamoDB as `Limit` (the number still needed on each page), so a small `limit` reads only a few items instead of a full 1 MB page. DynamoDB applies `Limit` before the entity-type filter, so a page can come back short; `pagedQuery` keeps paging until `limit` matching items are collected or the query is exhausted.
+`limit` must be a positive integer, or omitted to read every match; any other value throws a `RangeError` before querying. It is sent to DynamoDB as `Limit` (the number still needed on each page), so a small `limit` reads only that many items instead of a full 1 MB page. `pagedQuery` keeps paging until `limit` items are collected or the query is exhausted.
 
 ## Testing
 
