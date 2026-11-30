@@ -127,3 +127,25 @@ export class OutOfOrderError extends Error {
     this.newestApplied = newestApplied;
   }
 }
+
+/**
+ * Thrown when every migration in a run succeeded but the lock could not be
+ * released afterwards (throttling, a network blip). The data is fine, but the
+ * lock row may still be standing and will block the next run with
+ * {@link MigrationLockedError}. The underlying failure is on `cause`.
+ *
+ * Only raised after a *clean* run: if the run had already failed, the release
+ * failure is logged and the original typed error is what rejects, so it is
+ * never masked.
+ */
+export class LockReleaseError extends Error {
+  constructor(cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      `Migrations completed, but releasing the migration lock failed: ${reason}. ` +
+        `The lock may still be held; if the next run reports it as locked, clear it with unlock --force.`,
+      { cause },
+    );
+    this.name = 'LockReleaseError';
+  }
+}
