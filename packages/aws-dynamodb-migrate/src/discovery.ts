@@ -1,3 +1,5 @@
+import { DuplicateMigrationIdError } from './errors.js';
+
 /**
  * A migration discovered on disk. {@link id} is the timestamp prefix (the
  * source of truth for identity and ordering); {@link name} is the full
@@ -29,12 +31,30 @@ export const parseMigrationFilename = (filename: string): DiscoveredMigration | 
  * Turn a directory listing into the ordered set of migrations on disk: files
  * that match the convention, sorted ascending by id (timestamps sort
  * lexicographically). Non-matching files are dropped.
+ *
+ * Throws {@link DuplicateMigrationIdError} if two files share an id, so a
+ * collision is caught before anything runs rather than after the second
+ * migration has already changed data.
  */
-export const discoverMigrations = (filenames: readonly string[]): DiscoveredMigration[] =>
-  filenames
+export const discoverMigrations = (filenames: readonly string[]): DiscoveredMigration[] => {
+  const discovered = filenames
     .map(parseMigrationFilename)
     .filter((m): m is DiscoveredMigration => m !== null)
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) =>
+      a.id < b.id ? -1 : a.id > b.id ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+
+  for (let i = 1; i < discovered.length; i++) {
+    const id = discovered[i]!.id;
+    if (discovered[i - 1]!.id === id) {
+      throw new DuplicateMigrationIdError(
+        id,
+        discovered.filter((m) => m.id === id).map((m) => m.name),
+      );
+    }
+  }
+  return discovered;
+};
 
 /**
  * Pending = on disk − ledger: the discovered migrations whose id is not already

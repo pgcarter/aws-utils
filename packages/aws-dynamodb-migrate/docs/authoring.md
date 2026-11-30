@@ -10,7 +10,7 @@ A migration is a file in your `migrationsDir` named:
 <timestamp>__<description>.ts
 ```
 
-- `<timestamp>` is `YYYYMMDDThhmm` in **UTC** — for example `20260613T1430`. This prefix is the migration's **id** and its **sort key**: the tool applies migrations in ascending timestamp order, and records that id in the ledger.
+- `<timestamp>` is `YYYYMMDDThhmmss` in **UTC** — for example `20260613T143000`. This prefix is the migration's **id** and its **sort key**: the tool applies migrations in ascending timestamp order, and records that id in the ledger.
 - `__` (a double underscore) separates the timestamp from the human-readable description.
 - `<description>` is a slug (lowercase, hyphen-separated) describing what the migration does.
 
@@ -20,8 +20,10 @@ The filename is the **single source of truth** for identity and ordering. Two de
 
 ```sh
 dynamodb-migrate new "backfill user status"
-# → creates migrations/20260613T1430__backfill-user-status.ts
+# → creates migrations/20260613T143000__backfill-user-status.ts
 ```
+
+`new` checks the directory first: if the id for the current second is already taken, it steps forward a second until it finds a free one, and it never overwrites an existing file. Migrations scaffolded before seconds were added (`YYYYMMDDThhmm`) keep working and sort correctly among the newer ids. If two files ever share an id (for example, hand-named ones), every run fails fast with `DuplicateMigrationIdError` before touching data — rename one of them.
 
 ## The `up` contract
 
@@ -86,7 +88,7 @@ Once a migration has been applied, treat its file as **immutable**. The tool rec
 
 ## Checklist
 
-- [ ] Filename is `<timestamp>__<description>.ts` with a UTC `YYYYMMDDThhmm` prefix (generated via `new`).
+- [ ] Filename is `<timestamp>__<description>.ts` with a UTC `YYYYMMDDThhmmss` prefix (generated via `new`).
 - [ ] Exports a **named** `const up = async ({ db }) => { ... }`.
 - [ ] Finds items via indexed `pagedQuery`; changes them via per-item `update` — no `Scan`.
 - [ ] `up` is **idempotent**: re-running over already-migrated items is a no-op.

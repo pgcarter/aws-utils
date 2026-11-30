@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computePending,
   discoverMigrations,
+  DuplicateMigrationIdError,
   findOutOfOrder,
   newestApplied,
   parseMigrationFilename,
@@ -35,6 +36,28 @@ describe('discoverMigrations', () => {
       'helpers.ts',
     ]);
     expect(discovered.map((m) => m.id)).toEqual(['20260101T0000', '20260102T0000']);
+  });
+
+  it('orders legacy minute ids and seconds ids chronologically (#32)', () => {
+    const discovered = discoverMigrations([
+      '20260613T1201__d.ts', // 12:01
+      '20260613T120030__c.ts', // 12:00:30
+      '20260613T1200__b.ts', // 12:00
+      '20260613T115959__a.ts', // 11:59:59
+    ]);
+    expect(discovered.map((m) => m.name.split('__')[1])).toEqual(['a.ts', 'b.ts', 'c.ts', 'd.ts']);
+  });
+
+  it('rejects two files that share an id, naming both (#32)', () => {
+    const files = ['20260101T0000__a.ts', '20260613T1430__first.ts', '20260613T1430__second.ts'];
+    expect(() => discoverMigrations(files)).toThrow(DuplicateMigrationIdError);
+    try {
+      discoverMigrations(files);
+    } catch (error) {
+      const dup = error as DuplicateMigrationIdError;
+      expect(dup.id).toBe('20260613T1430');
+      expect(dup.names).toEqual(['20260613T1430__first.ts', '20260613T1430__second.ts']);
+    }
   });
 });
 

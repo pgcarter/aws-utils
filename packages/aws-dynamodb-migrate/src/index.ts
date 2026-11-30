@@ -16,6 +16,7 @@ export {
 } from './discovery.js';
 export {
   ChecksumMismatchError,
+  DuplicateMigrationIdError,
   LockReleaseError,
   MigrationFailedError,
   MigrationLockedError,

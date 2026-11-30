@@ -22,7 +22,7 @@ pnpm add @bm8/aws-dynamodb-migrate
 A migration is a file named `<timestamp>__<description>.ts` exporting a named `up`:
 
 ```ts
-// 20260613T1430__backfill-user-status.ts
+// 20260613T143000__backfill-user-status.ts
 //
 // IMPORTANT: `up` MUST be idempotent (see below).
 export const up = async ({ db }) => {
@@ -34,7 +34,7 @@ export const up = async ({ db }) => {
 };
 ```
 
-- **Filename is identity and ordering.** The `<timestamp>` prefix (`YYYYMMDDThhmm`, UTC) is the migration's id and sort key. Use `new <description>` to scaffold it rather than hand-typing a timestamp that could break ordering.
+- **Filename is identity and ordering.** The `<timestamp>` prefix (`YYYYMMDDThhmmss`, UTC) is the migration's id and sort key. Use `new <description>` to scaffold it rather than hand-typing a timestamp that could break ordering. `new` never reuses an id already in the directory (it steps forward a second) and never overwrites a file. If two files ever do share an id, discovery throws `DuplicateMigrationIdError` before anything runs. Older minute-level ids (`YYYYMMDDThhmm`) remain valid and sort correctly among seconds-level ones.
 - **`up({ db })`.** `db` is your `createDynamoClient` instance, forwarded unchanged — full type-safety and automatic audit fields. It's a named export (not `default`), leaving room for future per-migration metadata exports.
 - **`up` MUST be idempotent.** A failed run is retried *from the top* over items that may already be half-transformed, so re-processing an already-migrated item must be a safe no-op. The framework cannot enforce this — guard every write on whether it has already been applied. The `new` scaffold leads with this reminder.
 
@@ -118,6 +118,7 @@ Every blocking condition throws a **distinct typed error**, so callers can catch
 | `MigrationLockedError`  | Another run already holds the lock. Carries `{ heldBy?, acquiredAt? }`.                                 |
 | `OutOfOrderError`       | Strict mode, and a pending migration is older than the newest applied one. Carries `{ migration, newestApplied }`. |
 | `ChecksumMismatchError` | `onChecksumMismatch: 'fail'`, and an applied migration's source was edited since it ran. Carries `{ migration, expected, actual }`. |
+| `DuplicateMigrationIdError` | Two files in `migrationsDir` share an id. Thrown before anything runs. Carries `{ id, names }`. |
 | `LockReleaseError`      | Every migration succeeded, but releasing the lock afterwards failed (throttling, network). The lock may still be standing; clear it with `unlock --force`. The underlying error is on `cause`. |
 
 A lock-release failure never masks a run that already failed: the release error is logged through the logger and the original typed error is what rejects.
