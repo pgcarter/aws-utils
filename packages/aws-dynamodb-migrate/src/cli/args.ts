@@ -112,4 +112,5 @@ Usage:
   dynamodb-migrate unlock --force        Clear a stale lock left by a crashed run
 
 Configuration is read from dynamodb-migrate.config.{ts,js,mjs} in the working
-directory (or --config <path>), exporting { client, tableName, migrationsDir }.`;
+directory (or --config <path>), exporting { client, tableName, migrationsDir }
+and optionally { dynamoClient, actor }. actor defaults to <username>@<hostname>.`;

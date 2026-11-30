@@ -11,6 +11,7 @@ const config: CliConfig = {
   tableName: 'my-table',
   dynamoClient: { marker: 'raw-client' } as never,
   migrationsDir: '/abs/migrations',
+  actor: 'alice@laptop',
 };
 
 const NOW = new Date('2026-06-13T14:30:00.000Z');
@@ -40,6 +41,7 @@ describe('dispatch — args mapped onto core options', () => {
       migrationsDir: '/abs/migrations',
       dryRun: true,
       logger: deps.logger,
+      actor: { id: 'alice@laptop' },
     });
   });
 
@@ -96,6 +98,7 @@ describe('dispatch — args mapped onto core options', () => {
       dynamoClient: config.dynamoClient,
       id: '20260101T0000',
       mode: 'resolve',
+      actor: { id: 'alice@laptop' },
     });
   });
 
@@ -106,6 +109,7 @@ describe('dispatch — args mapped onto core options', () => {
     expect(deps.forceUnlock).toHaveBeenCalledWith({
       tableName: 'my-table',
       dynamoClient: config.dynamoClient,
+      actor: { id: 'alice@laptop' },
     });
   });
 });

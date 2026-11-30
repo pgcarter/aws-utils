@@ -53,10 +53,13 @@ export default {
   client: createDynamoClient({ tableName: 'my-table', entities }),
   tableName: 'my-table',
   migrationsDir: './migrations', // resolved relative to this config file
+  // actor: 'ci-deploy',         // optional; defaults to <username>@<hostname>
 };
 ```
 
 `migrationsDir` is resolved relative to the config file, so it does not depend on where the CLI is run from. An optional `dynamoClient` (a raw `DynamoDBClient`) can carry region/creds/endpoint for the internal ledger and lock clients.
+
+An optional `actor` (a string) identifies who is running the CLI. It is recorded on the lock and on every ledger row the CLI writes, so `status` and `MigrationLockedError` can tell you who left a stale lock. When it's not set, the CLI uses `<username>@<hostname>` of the machine running it. Set it explicitly in CI, for example to the pipeline or job name.
 
 ## CLI
 
@@ -149,6 +152,8 @@ To run migrations automatically as part of a pipeline, wrap `runMigrations` in a
 - **Package the migrations directory as Lambda _assets_** — on disk in the zip, **not** bundled into your handler code. A bundler cannot see runtime-discovered files (the core `readdir`s the directory and `import`s whatever it finds), so the compiled `.js` files must be present on disk at the path `migrationsDir` points to (e.g. `/var/task/migrations`).
 
 Both modes are supported in v1; the Lambda requirement is documented, not enforced.
+
+> **Migrate each table from one mode only.** The checksum recorded for an applied migration is a hash of the file the run loaded: the `.ts` source under `tsx`, the compiled `.js` in Lambda. The two never hash the same, so if one table is migrated from both modes, every migration applied in one mode looks edited when checked from the other. With `onChecksumMismatch: 'warn'` that floods the log with spurious warnings; with `'fail'` it blocks every run. Pick one mode per table (per environment) and stick to it. See [#28](https://github.com/pgcarter/aws-utils/issues/28).
 
 ## See also
 
