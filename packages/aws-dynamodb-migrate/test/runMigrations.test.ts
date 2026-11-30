@@ -1,6 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DeleteItemCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DeleteCommand,
   DynamoDBDocumentClient,
@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   ChecksumMismatchError,
   forceUnlock,
+  LockReleaseError,
   MigrationFailedError,
   MigrationLockedError,
   OutOfOrderError,
@@ -19,6 +20,7 @@ import {
   runMigrations,
   status,
 } from '../src';
+import { acquireLock, createLockClient, releaseLock } from '../src/lock';
 import { type AppClient, makeUser, makeUserClient } from './fixtures';
 
 const endpoint = process.env.DYNAMODB_TEST_ENDPOINT!;
@@ -580,6 +582,111 @@ describe('runMigrations', () => {
         migrationsDir,
       });
       expect(result.applied).toEqual([BACKFILL_ID, CAPITALIZE_ID]);
+    });
+
+    describe('ownership (#29)', () => {
+      const captureWarn = () => {
+        const warn: string[] = [];
+        return { warn, logger: { info: () => {}, warn: (m: string) => warn.push(m) } };
+      };
+
+      it('records a unique runId on the lock row', async () => {
+        const lock = createLockClient(tableName, rawClient, { id: 'run-a' });
+        const runId = await acquireLock(lock, 'run-a', NOW);
+        expect(runId).toEqual(expect.any(String));
+        expect(await readLockRow()).toMatchObject({ actor: 'run-a', runId });
+      });
+
+      it("releases its own lock", async () => {
+        const lock = createLockClient(tableName, rawClient, { id: 'run-a' });
+        const runId = await acquireLock(lock, 'run-a', NOW);
+        const { warn, logger } = captureWarn();
+
+        await releaseLock(rawClient, tableName, runId, logger);
+
+        expect(await readLockRow()).toBeUndefined();
+        expect(warn).toEqual([]);
+      });
+
+      it("does not delete another run's lock after a force-unlock, and warns", async () => {
+        const lockA = createLockClient(tableName, rawClient, { id: 'run-a' });
+        const runA = await acquireLock(lockA, 'run-a', NOW);
+
+        // Operator assumes A is dead, clears it, and run B takes the lock.
+        await forceUnlock({ tableName, dynamoClient: rawClient });
+        const lockB = createLockClient(tableName, rawClient, { id: 'run-b' });
+        const runB = await acquireLock(lockB, 'run-b', NOW);
+
+        // A finishes late and releases.
+        const { warn, logger } = captureWarn();
+        await expect(releaseLock(rawClient, tableName, runA, logger)).resolves.toBeUndefined();
+
+        expect(await readLockRow()).toMatchObject({ actor: 'run-b', runId: runB });
+        expect(warn).toHaveLength(1);
+        expect(warn[0]).toContain('run-b');
+      });
+
+      it('warns without throwing when its lock was force-cleared and not re-taken', async () => {
+        const lock = createLockClient(tableName, rawClient, { id: 'run-a' });
+        const runId = await acquireLock(lock, 'run-a', NOW);
+        await forceUnlock({ tableName, dynamoClient: rawClient });
+
+        const { warn, logger } = captureWarn();
+        await expect(releaseLock(rawClient, tableName, runId, logger)).resolves.toBeUndefined();
+        expect(warn).toHaveLength(1);
+      });
+    });
+
+    describe('release failure (#30)', () => {
+      /** Make every low-level DeleteItem (the lock release) fail; everything else passes through. */
+      const failLockRelease = () => {
+        const original = rawClient.send.bind(rawClient);
+        return vi.spyOn(rawClient, 'send').mockImplementation(((command: unknown, ...rest: unknown[]) => {
+          if (command instanceof DeleteItemCommand) {
+            return Promise.reject(new Error('simulated throttle on release'));
+          }
+          return (original as (...a: unknown[]) => unknown)(command, ...rest);
+        }) as typeof rawClient.send);
+      };
+
+      it('rejects with the original MigrationFailedError when release also fails, and logs the release failure', async () => {
+        await db.user.put(makeUser({ PK: 'USER#rel1', SK: 'USER#rel1', name: 'Rae' }));
+        const warn: string[] = [];
+        const spy = failLockRelease();
+        try {
+          const pending = runMigrations({
+            client: db,
+            tableName,
+            dynamoClient: rawClient,
+            migrationsDir: failingDir,
+            logger: { info: () => {}, warn: (m) => warn.push(m) },
+          });
+          await expect(pending).rejects.toBeInstanceOf(MigrationFailedError);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(warn.some((m) => m.includes('simulated throttle') && m.includes('unlock --force'))).toBe(
+          true,
+        );
+      });
+
+      it('rejects with LockReleaseError naming unlock --force when release fails after a clean run', async () => {
+        await db.user.put(makeUser({ PK: 'USER#rel2', SK: 'USER#rel2', name: 'Roy' }));
+        const spy = failLockRelease();
+        let caught: unknown;
+        try {
+          await runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir });
+        } catch (error) {
+          caught = error;
+        } finally {
+          spy.mockRestore();
+        }
+        expect(caught).toBeInstanceOf(LockReleaseError);
+        expect((caught as LockReleaseError).message).toContain('unlock --force');
+        expect((caught as LockReleaseError).cause).toBeInstanceOf(Error);
+        // The migrations themselves did apply.
+        expect(await readLedgerRow(BACKFILL_ID)).toMatchObject({ status: 'applied' });
+      });
     });
   });
 

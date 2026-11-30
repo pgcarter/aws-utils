@@ -118,11 +118,14 @@ Every blocking condition throws a **distinct typed error**, so callers can catch
 | `MigrationLockedError`  | Another run already holds the lock. Carries `{ heldBy?, acquiredAt? }`.                                 |
 | `OutOfOrderError`       | Strict mode, and a pending migration is older than the newest applied one. Carries `{ migration, newestApplied }`. |
 | `ChecksumMismatchError` | `onChecksumMismatch: 'fail'`, and an applied migration's source was edited since it ran. Carries `{ migration, expected, actual }`. |
+| `LockReleaseError`      | Every migration succeeded, but releasing the lock afterwards failed (throttling, network). The lock may still be standing; clear it with `unlock --force`. The underlying error is on `cause`. |
+
+A lock-release failure never masks a run that already failed: the release error is logged through the logger and the original typed error is what rejects.
 
 ## Operations
 
 - **Ledger.** Every applied/failed migration is recorded as a row in your table's `DB_MIGRATE` partition (a `name`, a `checksum` of the source at apply time, and a `status`). It's modelled as an internal `@bm8/aws-dynamodb` entity, so its `type` discriminator keeps ledger rows out of your own entity queries — no extra infrastructure.
-- **Lock.** Before applying anything, a single lock item is taken in the `DB_MIGRATE` partition via a conditional `attribute_not_exists` write and released in a `finally` — so it clears after a clean run, a failed migration, and an out-of-order reject alike. A concurrent run throws `MigrationLockedError` rather than risk a double-apply.
+- **Lock.** Before applying anything, a single lock item is taken in the `DB_MIGRATE` partition via a conditional `attribute_not_exists` write and released on every exit — so it clears after a clean run, a failed migration, and an out-of-order reject alike. A concurrent run throws `MigrationLockedError` rather than risk a double-apply. The lock row carries a `runId` unique to the run that took it, and release is conditional on that `runId`: a run whose lock was force-cleared (and perhaps re-taken by a newer run) never deletes a lock it does not own — it leaves it in place and logs a warning.
 - **Failure & repair.** No transactions: an `up` is a loop of independent writes, so a throw mid-loop leaves partial permanent writes. On failure the tool writes a `failed` ledger row and halts the whole line; that row blocks every later run until a human repairs it. `repair <id> --retry` deletes the row (reverts to pending, re-runs from the top — relying on idempotency); `repair <id> --resolve` flips it to applied (skipped forever) after you fix the data by hand. The tool never repairs automatically.
 - **Unlock.** A run that crashed leaves a stale lock; `unlock --force` clears it unconditionally.
 - **Status.** `status` is read-only: it lists every migration (the union of on-disk and ledger ids) as `applied` / `pending` / `failed`, and reports whether the lock is held and by whom.

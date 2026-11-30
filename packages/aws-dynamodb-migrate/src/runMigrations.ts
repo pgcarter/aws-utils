@@ -2,14 +2,19 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   computePending,
   discoverMigrations,
   findOutOfOrder,
   type DiscoveredMigration,
 } from './discovery.js';
-import { ChecksumMismatchError, MigrationFailedError, OutOfOrderError } from './errors.js';
+import {
+  ChecksumMismatchError,
+  LockReleaseError,
+  MigrationFailedError,
+  OutOfOrderError,
+} from './errors.js';
 import {
   createLedgerClient,
   DEFAULT_ACTOR,
@@ -162,15 +167,38 @@ export const runMigrations = async <TClient>(
   // Take the lock before doing anything else, so two concurrent runs cannot
   // double-apply. If another run holds it, acquireLock throws MigrationLockedError
   // here — before the try below — so we never release a lock we did not take.
-  const lock = createLockClient(tableName, dynamoClient, actor);
-  await acquireLock(lock, actor.id, new Date().toISOString());
+  // One raw client shared by the lock row's put and its conditional release.
+  const rawClient = dynamoClient ?? new DynamoDBClient({});
+  const lock = createLockClient(tableName, rawClient, actor);
+  const runId = await acquireLock(lock, actor.id, new Date().toISOString());
 
+  // Released on every exit — clean run, failed migration, or out-of-order reject.
+  let summary: MigrationSummary;
   try {
-    return await applyPending(args);
-  } finally {
-    // Released on every exit — clean run, failed migration, or out-of-order reject.
-    await releaseLock(lock);
+    summary = await applyPending(args);
+  } catch (runError) {
+    // The run already failed: its typed error (which migration, why) is what the
+    // caller needs. A release failure must never replace it — log it instead.
+    try {
+      await releaseLock(rawClient, tableName, runId, logger);
+    } catch (releaseError) {
+      const reason = releaseError instanceof Error ? releaseError.message : String(releaseError);
+      logger.warn(
+        `Releasing the migration lock failed after the run failed: ${reason}. ` +
+          `The lock may still be held; clear it with unlock --force before retrying.`,
+      );
+    }
+    throw runError;
   }
+
+  // Clean run: a release failure is the only problem, so surface it — typed and
+  // pointing at the fix — since a left-behind lock will block the next run.
+  try {
+    await releaseLock(rawClient, tableName, runId, logger);
+  } catch (releaseError) {
+    throw new LockReleaseError(releaseError);
+  }
+  return summary;
 };
 
 interface ApplyPendingArgs<TClient> {
