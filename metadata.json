@@ -1,0 +1,29 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M8P4QF2S1RRVMVRXRA3S3S61",
+  "strategy": "manual-commit",
+  "branch": "fix/pagedquery-send-limit",
+  "checkpoints_count": 2,
+  "files_touched": [
+    ".changeset/pagedquery-send-limit.md",
+    "packages/aws-dynamodb/README.md",
+    "packages/aws-dynamodb/src/index.ts",
+    "packages/aws-dynamodb/test/dbclient.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 42,
+    "cache_creation_tokens": 28422,
+    "cache_read_tokens": 862466,
+    "output_tokens": 6943,
+    "api_call_count": 19
+  }
+}

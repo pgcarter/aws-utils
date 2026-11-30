@@ -1,0 +1,9 @@
+is this statement true for pagedQuery  pagedQuery in 0.2.0 never sends Limit to DynamoDB.
+
+---
+
+pass limit through to DynamoDB as Limit
+
+---
+
+move this to a new branch and commit and create PR
