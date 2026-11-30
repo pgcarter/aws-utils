@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_014879XUstw5v8jbepRKh1HP",
+  "agent_id": "aa1e1bf95515fb927",
+  "subagent_type": "web-fetch",
+  "task_description": "Fetch npm trusted publishing docs",
+  "files": [
+    "skills-lock.json"
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 21490,
+    "cache_read_tokens": 4625,
+    "output_tokens": 3206,
+    "api_call_count": 2
+  },
+  "started_at": "2026-11-30T21:08:15.979642+10:00",
+  "completed_at": "2026-11-30T21:08:15.979751+10:00"
+}
