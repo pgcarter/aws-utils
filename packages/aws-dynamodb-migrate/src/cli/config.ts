@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { hostname, userInfo } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { UsageError } from './args.js';
@@ -27,12 +28,22 @@ const locateConfig = (cwd: string, explicitPath?: string): string => {
 };
 
 /**
+ * Who is running the CLI, when the config does not say: `<username>@<hostname>`.
+ * Recorded on the lock and ledger rows so a stale lock can be traced back to the
+ * person or machine that left it.
+ */
+export const defaultActorId = (): string => `${userInfo().username}@${hostname()}`;
+
+/**
  * Load the user's config module and normalise it into a {@link CliConfig}. The
  * module exports a default (or named `config`) object carrying the typed client,
  * table name and migrations directory; `migrationsDir` is resolved relative to
  * the config file so it does not depend on the working directory. The core does
  * the same loader-agnostic `import(...)` for migrations themselves (ADR-0002),
  * so a `.ts` config works under `tsx` and a `.js` config under plain node.
+ *
+ * An optional string `actor` identifies who runs the CLI (e.g. a CI job name);
+ * it defaults to {@link defaultActorId}.
  */
 export const loadConfig = async (cwd: string, explicitPath?: string): Promise<CliConfig> => {
   const configPath = locateConfig(cwd, explicitPath);
@@ -50,6 +61,10 @@ export const loadConfig = async (cwd: string, explicitPath?: string): Promise<Cl
     throw new UsageError(`Config at ${configPath} is missing "migrationsDir".`);
   }
 
+  if (config.actor !== undefined && (typeof config.actor !== 'string' || !config.actor)) {
+    throw new UsageError(`Config at ${configPath} has an invalid "actor": expected a non-empty string.`);
+  }
+
   const migrationsDir = isAbsolute(config.migrationsDir)
     ? config.migrationsDir
     : resolve(dirname(configPath), config.migrationsDir);
@@ -59,5 +74,6 @@ export const loadConfig = async (cwd: string, explicitPath?: string): Promise<Cl
     tableName: config.tableName,
     dynamoClient: config.dynamoClient,
     migrationsDir,
+    actor: config.actor ?? defaultActorId(),
   };
 };

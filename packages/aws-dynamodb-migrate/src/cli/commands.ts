@@ -25,6 +25,11 @@ export interface CliConfig {
   dynamoClient?: DynamoDBClient;
   /** Absolute path to the directory of migration modules. */
   migrationsDir: string;
+  /**
+   * Who is running the CLI, recorded on every lock and ledger row it writes so a
+   * stale lock names whoever left it. From the config's `actor`, else `<username>@<hostname>`.
+   */
+  actor: string;
 }
 
 /**
@@ -68,6 +73,7 @@ const runUp = async (
     migrationsDir: config.migrationsDir,
     dryRun: command.dryRun,
     logger: deps.logger,
+    actor: { id: config.actor },
   });
   const verb = command.dryRun ? 'would apply' : 'applied';
   deps.logger.info(
@@ -119,6 +125,7 @@ const runRepair = async (
     dynamoClient: config.dynamoClient,
     id: command.id,
     mode: command.mode,
+    actor: { id: config.actor },
   });
   deps.logger.info(`repaired ${command.id} (${command.mode})`);
 };
@@ -127,6 +134,7 @@ const runUnlock = async (config: CliConfig, deps: CliDeps): Promise<void> => {
   const cleared = await deps.forceUnlock({
     tableName: config.tableName,
     dynamoClient: config.dynamoClient,
+    actor: { id: config.actor },
   });
   deps.logger.info(cleared ? 'lock cleared' : 'no lock was held');
 };

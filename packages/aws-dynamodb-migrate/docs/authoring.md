@@ -86,6 +86,8 @@ If a retried migration would double-count, corrupt, or duplicate when it re-proc
 
 Once a migration has been applied, treat its file as **immutable**. The tool records a checksum of the source at apply time and re-verifies it on every later run; editing an applied migration makes its source diverge from the data it actually produced. A mismatch warns by default (`onChecksumMismatch: 'warn'`) and can be escalated to a hard failure (`'fail'`). To change behaviour, write a *new* migration rather than editing a shipped one.
 
+Checksums are only comparable within one runtime mode: the CLI under `tsx` hashes the `.ts` source, while a Lambda hashes the compiled `.js`. Migrate each table from **one mode only**, or every applied migration will look edited when checked from the other (see the README's *Runtime modes*).
+
 ## Checklist
 
 - [ ] Filename is `<timestamp>__<description>.ts` with a UTC `YYYYMMDDThhmmss` prefix (generated via `new`).
