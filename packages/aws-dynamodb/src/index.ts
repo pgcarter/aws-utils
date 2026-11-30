@@ -411,6 +411,9 @@ export const createDynamoClient = <
               ExpressionAttributeValues: values,
               ExclusiveStartKey: exclusiveStartKey,
               ScanIndexForward: scanIndexForward,
+              // DynamoDB applies Limit before the type filter, so a page can come
+              // back short; the loop keeps paging until `limit` items are collected.
+              Limit: limit === undefined ? undefined : limit - results.length,
             }),
           );
 

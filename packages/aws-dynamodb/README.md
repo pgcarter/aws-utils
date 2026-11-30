@@ -158,7 +158,7 @@ const latestOrders = await db.order.pagedQuery({
 { lt: string } | { lte: string } | { gt: string } | { gte: string }
 ```
 
-`limit` caps the in-memory result count; pagination stops as soon as that many items have been collected.
+`limit` is sent to DynamoDB as `Limit` (the number still needed on each page), so a small `limit` reads only a few items instead of a full 1 MB page. DynamoDB applies `Limit` before the entity-type filter, so a page can come back short; `pagedQuery` keeps paging until `limit` matching items are collected or the query is exhausted.
 
 ## Testing
 
