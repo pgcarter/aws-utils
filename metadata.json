@@ -1,0 +1,32 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M8P0R4TJZ7BV2PHVJA529BXN",
+  "strategy": "manual-commit",
+  "branch": "fix/dynamodb-migrate-lock-ownership",
+  "checkpoints_count": 3,
+  "files_touched": [
+    ".changeset/dynamodb-migrate-lock-ownership.md",
+    "packages/aws-dynamodb-migrate/README.md",
+    "packages/aws-dynamodb-migrate/src/errors.ts",
+    "packages/aws-dynamodb-migrate/src/index.ts",
+    "packages/aws-dynamodb-migrate/src/lock.ts",
+    "packages/aws-dynamodb-migrate/src/runMigrations.ts",
+    "packages/aws-dynamodb-migrate/test/runMigrations.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 54,
+    "cache_creation_tokens": 35247,
+    "cache_read_tokens": 1921966,
+    "output_tokens": 16987,
+    "api_call_count": 24
+  }
+}
