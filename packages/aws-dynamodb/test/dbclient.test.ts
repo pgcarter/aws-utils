@@ -152,6 +152,69 @@ describe('query', () => {
       expect(sortKeys(items)).toEqual(['sif-c', 'sif-b']);
     });
   });
+
+  describe('limit', () => {
+    beforeAll(async () => {
+      for (const suffix of ['a', 'c', 'e']) {
+        await db.user.put(
+          makeUser({ PK: `USER#lim-${suffix}`, GSI1SK: `lim-${suffix}`, name: `Lim ${suffix}` }),
+        );
+      }
+      // Foreign-type items interleaved on the same GSI partition: DynamoDB counts
+      // them toward Limit before the type filter drops them.
+      const doc = DynamoDBDocumentClient.from(rawClient);
+      for (const suffix of ['b', 'd']) {
+        await doc.send(
+          new PutCommand({
+            TableName: tableName,
+            Item: {
+              PK: `OTHER#lim-${suffix}`,
+              SK: `OTHER#lim-${suffix}`,
+              type: 'OTHER',
+              GSI1PK: 'USERS',
+              GSI1SK: `lim-${suffix}`,
+            },
+          }),
+        );
+      }
+    });
+
+    it('sends the remaining limit to DynamoDB as Limit', async () => {
+      const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send');
+      try {
+        await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS', sk: { beginsWith: 'lim-' }, limit: 2 });
+        const limits = send.mock.calls.map(([cmd]) => (cmd.input as { Limit?: number }).Limit);
+        expect(limits.length).toBeGreaterThan(0);
+        expect(limits[0]).toBe(2);
+        expect(limits.every((l) => l !== undefined && l <= 2)).toBe(true);
+      } finally {
+        send.mockRestore();
+      }
+    });
+
+    it('omits Limit when no limit is given', async () => {
+      const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send');
+      try {
+        await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS', sk: { beginsWith: 'lim-' } });
+        expect(send).toHaveBeenCalled();
+        for (const [cmd] of send.mock.calls) {
+          expect(cmd.input).not.toHaveProperty('Limit', expect.anything());
+        }
+      } finally {
+        send.mockRestore();
+      }
+    });
+
+    it('still returns limit matching items when filtered-out items consume pages', async () => {
+      const items = await db.user.pagedQuery({
+        index: 'GSI1',
+        pk: 'USERS',
+        sk: { beginsWith: 'lim-' },
+        limit: 3,
+      });
+      expect(items.map((i) => i.GSI1SK)).toEqual(['lim-a', 'lim-c', 'lim-e']);
+    });
+  });
 });
 
 describe('update', () => {
