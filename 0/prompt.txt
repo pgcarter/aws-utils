@@ -1,0 +1,37 @@
+where are we at with this repo any outstanding PRs
+
+---
+
+I don't want to merge it yet. I want to add one more fix to deal with scan forwarding queries.
+
+---
+
+In the AWS DynamoDB library, when you do a query, you can add an attribute called `ScanForward`, true or false. I want the library to support that.
+
+---
+
+We can ignore the skills files for now. I think they're outdated. The scan index forward branch: I want to get that in sync with the remote main, just to make sure we're all up to date.
+
+---
+
+Yep, commit and create a PR.
+
+---
+
+Okay, that PR's merged. Are there any other bugs that we should fix before release?
+
+---
+
+yep, start with #29 and #30
+
+---
+
+yep, commit and create a PR
+
+---
+
+Let's do 32 now.
+
+---
+
+yep, commit and create a PR

@@ -1,0 +1,36 @@
+{
+  "cli_version": "0.12.0",
+  "checkpoint_id": "01M8P16E8S78K9701HVKWAMBJZ",
+  "strategy": "manual-commit",
+  "branch": "fix/dynamodb-migrate-unique-ids",
+  "checkpoints_count": 2,
+  "files_touched": [
+    ".changeset/dynamodb-migrate-unique-ids.md",
+    "packages/aws-dynamodb-migrate/README.md",
+    "packages/aws-dynamodb-migrate/docs/authoring.md",
+    "packages/aws-dynamodb-migrate/src/cli/commands.ts",
+    "packages/aws-dynamodb-migrate/src/cli/scaffold.ts",
+    "packages/aws-dynamodb-migrate/src/discovery.ts",
+    "packages/aws-dynamodb-migrate/src/errors.ts",
+    "packages/aws-dynamodb-migrate/src/index.ts",
+    "packages/aws-dynamodb-migrate/test/cli/commands.test.ts",
+    "packages/aws-dynamodb-migrate/test/cli/scaffold.test.ts",
+    "packages/aws-dynamodb-migrate/test/discovery.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 30,
+    "cache_creation_tokens": 24145,
+    "cache_read_tokens": 1426566,
+    "output_tokens": 13703,
+    "api_call_count": 13
+  }
+}
