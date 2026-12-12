@@ -632,3 +632,136 @@ export const createDynamoClient = <
   }
   return result;
 };
+
+/**
+ * This package's version, read from its package.json (one level above both
+ * `src/` and `dist/`). Read lazily so runtime code that never syncs, including
+ * bundled Lambdas, never touches the filesystem. `unknown` if unreadable.
+ */
+const readLibraryVersion = async (): Promise<string> => {
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    return pkg.name === '@bm8/aws-dynamodb' && typeof pkg.version === 'string'
+      ? pkg.version
+      : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+};
+
+/** Any definition produced by the template form of `defineEntity`. */
+export type AnyTemplateEntityDefinition = TemplateEntityDefinition<
+  string,
+  BaseEntity,
+  IndexName,
+  boolean,
+  KeyTemplates,
+  IndexTemplates
+>;
+
+export interface SyncMetadataOptions<Actor extends object> {
+  tableName: string;
+  /** The same entities map given to `createDynamoClient` (template-form entities). */
+  entities: Record<string, AnyTemplateEntityDefinition>;
+  /** Recorded as `syncedBy` on the TABLE item. */
+  getActor: () => Actor | Promise<Actor>;
+  client?: DynamoDBClient;
+}
+
+/**
+ * Writes the table's `DB_METADATA` partition from code: one `TABLE` item, one
+ * `ENTITY#<TYPE>` item per entity and one `INDEX#<name>` item per GSI in use,
+ * then deletes any other `DB_METADATA` item. Idempotent; needs Query, PutItem
+ * and DeleteItem on the table. Call it explicitly, e.g. from a deploy script.
+ */
+export const syncMetadata = async <Actor extends object>({
+  tableName,
+  entities,
+  getActor,
+  client,
+}: SyncMetadataOptions<Actor>): Promise<void> => {
+  const defs = Object.values(entities);
+  const seen = new Set<string>();
+  for (const def of defs) {
+    if (!def.keys || Array.isArray(def.indexes)) {
+      throw new Error(
+        `syncMetadata: entity '${def.type}' has no key templates; define it with defineEntity<Attrs>()(type, config)`,
+      );
+    }
+    if (seen.has(def.type)) {
+      throw new Error(`syncMetadata: entity type '${def.type}' appears more than once`);
+    }
+    seen.add(def.type);
+  }
+
+  const doc = DynamoDBDocumentClient.from(client ?? new DynamoDBClient({}));
+  const indexNames = [...new Set(defs.flatMap((def) => Object.keys(def.indexes)))].sort();
+
+  const items: Record<string, unknown>[] = [
+    {
+      SK: 'TABLE',
+      tableName,
+      indexes: indexNames,
+      entityTypes: defs.map((def) => def.type),
+      libraryVersion: await readLibraryVersion(),
+      syncedAt: new Date().toISOString(),
+      syncedBy: await getActor(),
+    },
+  ];
+
+  for (const [clientKey, def] of Object.entries(entities)) {
+    items.push({
+      SK: `ENTITY#${def.type}`,
+      entityType: def.type,
+      clientKey,
+      keys: { PK: def.keys.PK, SK: def.keys.SK },
+      indexes: def.indexes,
+      audit: def.audit,
+      ...(def.description === undefined ? {} : { description: def.description }),
+    });
+  }
+
+  for (const index of indexNames) {
+    items.push({
+      SK: `INDEX#${index}`,
+      keySchema: [
+        { AttributeName: `${index}PK`, KeyType: 'HASH' },
+        { AttributeName: `${index}SK`, KeyType: 'RANGE' },
+      ],
+      usedBy: defs.flatMap((def) => {
+        const t = def.indexes[index as IndexName];
+        return t ? [{ entityType: def.type, PK: t.PK, SK: t.SK, sparse: t.sparse ?? false }] : [];
+      }),
+    });
+  }
+
+  for (const item of items) {
+    await doc.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: { PK: DB_METADATA, type: DB_METADATA, ...item },
+      }),
+    );
+  }
+
+  const keep = new Set(items.map((item) => item.SK));
+  let exclusiveStartKey: Record<string, unknown> | undefined;
+  do {
+    const { Items, LastEvaluatedKey } = await doc.send(
+      new QueryCommand({
+        TableName: tableName,
+        KeyConditionExpression: '#pk = :pk',
+        ProjectionExpression: '#sk',
+        ExpressionAttributeNames: { '#pk': 'PK', '#sk': 'SK' },
+        ExpressionAttributeValues: { ':pk': DB_METADATA },
+        ExclusiveStartKey: exclusiveStartKey,
+      }),
+    );
+    for (const { SK } of Items ?? []) {
+      if (keep.has(SK)) continue;
+      await doc.send(new DeleteCommand({ TableName: tableName, Key: { PK: DB_METADATA, SK } }));
+    }
+    exclusiveStartKey = LastEvaluatedKey;
+  } while (exclusiveStartKey);
+};
