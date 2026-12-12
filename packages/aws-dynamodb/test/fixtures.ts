@@ -1,4 +1,4 @@
-import { defineEntity } from '../src';
+import { defineEntity, type EntityAttrs } from '../src';
 
 export type Actor = { id: string };
 
@@ -27,7 +27,7 @@ export const cacheEntity = defineEntity<CacheAttrs>()('CACHE', {
 
 export const entities = { user: userEntity, cache: cacheEntity };
 
-type UserItem = NonNullable<(typeof userEntity)['__attrs']>;
+type UserItem = EntityAttrs<typeof userEntity>;
 
 export const makeUser = (overrides: Partial<UserItem> = {}): UserItem => {
   const id = overrides.PK ?? `USER#${Math.random().toString(36).slice(2, 10)}`;

@@ -1,4 +1,9 @@
-import { createDynamoClient, defineEntity, type DynamoClient } from '@bm8/aws-dynamodb';
+import {
+  createDynamoClient,
+  defineEntity,
+  type DynamoClient,
+  type EntityAttrs,
+} from '@bm8/aws-dynamodb';
 
 export type Actor = { id: string };
 
@@ -19,7 +24,7 @@ export const userEntity = defineEntity<UserAttrs>()('USER', {
   indexes: { GSI1: { PK: 'USERS', SK: '{_lowerName}', sparse: true } },
 });
 
-export type UserItem = NonNullable<(typeof userEntity)['__attrs']>;
+export type UserItem = EntityAttrs<typeof userEntity>;
 
 export const entities = { user: userEntity };
 

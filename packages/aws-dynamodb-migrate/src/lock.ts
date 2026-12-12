@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { DeleteItemCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { createDynamoClient, defineEntity, type DynamoClient } from '@bm8/aws-dynamodb';
+import {
+  createDynamoClient,
+  defineEntity,
+  type DynamoClient,
+  type EntityAttrs,
+} from '@bm8/aws-dynamodb';
 import { MigrationLockedError } from './errors.js';
 import { DEFAULT_ACTOR, LEDGER_PK, type LedgerActor } from './ledger.js';
 import type { MigrationLogger } from './logger.js';
@@ -25,7 +30,7 @@ const lockEntity = defineEntity<{
  * unique to the run that took it, so a run only ever releases its own lock. Its own `type`
  * discriminator (`DB_MIGRATE_LOCK`) lets `readLedger` tell it apart from ledger rows.
  */
-export type LockAttrs = NonNullable<(typeof lockEntity)['__attrs']>;
+export type LockAttrs = EntityAttrs<typeof lockEntity>;
 
 const lockEntities = { lock: lockEntity };
 
