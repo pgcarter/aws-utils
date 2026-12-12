@@ -137,6 +137,11 @@ describe('template-based defineEntity', () => {
   });
 });
 
+function _typeParameterFormIsGone() {
+  // @ts-expect-error - defineEntity takes only the attribute type, then (type, config)
+  defineEntity<'LEGACY', { PK: string; SK: string }>('LEGACY');
+}
+
 function _keysAreInferredFromTemplates(client: typeof db) {
   void client.portfolio.get({ PK: 'TUSER#u1', SK: 'PORTFOLIO#p1' });
   // @ts-expect-error - 'USER#u1' does not match `TUSER#${string}`

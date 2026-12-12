@@ -35,33 +35,6 @@ export type AuditFields<Actor extends object> = {
   modifiedBy: Actor;
 };
 
-/**
- * Fields every entity definition shares, old and template form alike. The
- * client and its types read only these. `__attrs` and `__indexes` are
- * type-only carriers and are never set at runtime.
- */
-export interface EntityDefinitionBase<
-  TType extends string = string,
-  TAttrs extends BaseEntity = BaseEntity,
-  TIndexes extends IndexName = never,
-  TAudit extends boolean = true,
-> {
-  type: TType;
-  audit: TAudit;
-  readonly __attrs?: TAttrs;
-  readonly __indexes?: TIndexes;
-}
-
-/** Definition produced by the type-parameter form of `defineEntity`. */
-export interface EntityDefinition<
-  TType extends string = string,
-  TAttrs extends BaseEntity = BaseEntity,
-  TIndexes extends IndexName = never,
-  TAudit extends boolean = true,
-> extends EntityDefinitionBase<TType, TAttrs, TIndexes, TAudit> {
-  indexes: readonly TIndexes[];
-}
-
 /** Reserved PK value and entity type for the table's metadata registry. */
 export const DB_METADATA = 'DB_METADATA';
 
@@ -176,18 +149,26 @@ type ResolvedIndexTemplates<T extends IndexTemplates | undefined> = {
 
 type ConfigAudit<C extends EntityConfig> = C['audit'] extends false ? false : true;
 
-/** Definition produced by the template form of `defineEntity`. */
-export interface TemplateEntityDefinition<
+/**
+ * An entity definition, as `defineEntity` returns it. `keys` and `indexes`
+ * hold the key templates at runtime (read by `syncMetadata`); `__attrs` and
+ * `__indexes` are type-only carriers and are never set at runtime.
+ */
+export interface EntityDefinition<
   TType extends string = string,
   TAttrs extends BaseEntity = BaseEntity,
   TIndexes extends IndexName = never,
   TAudit extends boolean = true,
   TKeys extends KeyTemplates = KeyTemplates,
   TIndexTemplates extends IndexTemplates = IndexTemplates,
-> extends EntityDefinitionBase<TType, TAttrs, TIndexes, TAudit> {
+> {
+  type: TType;
+  audit: TAudit;
   keys: TKeys;
   indexes: TIndexTemplates;
   description?: string;
+  readonly __attrs?: TAttrs;
+  readonly __indexes?: TIndexes;
 }
 
 const assertNotReserved = (type: string) => {
@@ -212,7 +193,7 @@ export function defineEntity<TAttrs extends object>(): <
 >(
   type: TType extends Uppercase<TType> ? TType : never,
   config: C & CheckConfig<TAttrs, C>,
-) => TemplateEntityDefinition<
+) => EntityDefinition<
   TType,
   TemplateAttrs<TAttrs, C>,
   ConfigIndexes<C>,
@@ -220,46 +201,25 @@ export function defineEntity<TAttrs extends object>(): <
   C['keys'],
   ResolvedIndexTemplates<C['indexes']>
 >;
-/** @deprecated Type-parameter form; use `defineEntity<Attrs>()(type, config)`. */
-export function defineEntity<
-  TType extends string,
-  TAttrs extends BaseEntity,
-  const TIndexes extends readonly IndexName[] = readonly [],
-  const TAudit extends boolean = true,
->(
-  type: TType extends Uppercase<TType> ? TType : never,
-  options?: { indexes?: TIndexes; audit?: TAudit },
-): EntityDefinition<TType, TAttrs, TIndexes[number], TAudit>;
-export function defineEntity(
-  ...args: [] | [string, { indexes?: readonly IndexName[]; audit?: boolean }?]
-): unknown {
-  if (args.length === 0) {
-    return (type: string, config: EntityConfig) => {
-      assertNotReserved(type);
-      return {
-        type,
-        audit: config.audit ?? true,
-        keys: config.keys,
-        indexes: Object.fromEntries(
-          Object.entries(config.indexes ?? {}).map(([name, t]) => [
-            name,
-            { PK: t.PK, SK: t.SK, sparse: t.sparse ?? false },
-          ]),
-        ),
-        ...(config.description === undefined ? {} : { description: config.description }),
-      };
+export function defineEntity(): unknown {
+  return (type: string, config: EntityConfig) => {
+    assertNotReserved(type);
+    return {
+      type,
+      audit: config.audit ?? true,
+      keys: config.keys,
+      indexes: Object.fromEntries(
+        Object.entries(config.indexes ?? {}).map(([name, t]) => [
+          name,
+          { PK: t.PK, SK: t.SK, sparse: t.sparse ?? false },
+        ]),
+      ),
+      ...(config.description === undefined ? {} : { description: config.description }),
     };
-  }
-  const [type, options] = args;
-  assertNotReserved(type);
-  return {
-    type,
-    audit: options?.audit ?? true,
-    indexes: options?.indexes ?? [],
   };
 }
 
-export type ResolvedEntity<D, Actor extends object> = D extends EntityDefinitionBase<
+export type ResolvedEntity<D, Actor extends object> = D extends EntityDefinition<
   infer T,
   infer A,
   IndexName,
@@ -270,16 +230,16 @@ export type ResolvedEntity<D, Actor extends object> = D extends EntityDefinition
 
 type ForbiddenAuditKeys = { [K in AuditFieldKey]?: never };
 
-type PutInput<D> = D extends EntityDefinitionBase<string, infer A, IndexName, infer Audit>
+type PutInput<D> = D extends EntityDefinition<string, infer A, IndexName, infer Audit>
   ? Omit<A, AuditFieldKey> & (Audit extends true ? ForbiddenAuditKeys : object)
   : never;
 
-type UpdatePatch<D> = D extends EntityDefinitionBase<string, infer A, IndexName, infer Audit>
+type UpdatePatch<D> = D extends EntityDefinition<string, infer A, IndexName, infer Audit>
   ? Omit<A, keyof BaseEntity | AuditFieldKey> &
       (Audit extends true ? ForbiddenAuditKeys : object)
   : never;
 
-type UpdateInput<D> = D extends EntityDefinitionBase<string, infer A, IndexName, infer Audit>
+type UpdateInput<D> = D extends EntityDefinition<string, infer A, IndexName, infer Audit>
   ? Partial<Omit<A, keyof BaseEntity | 'type' | AuditFieldKey>> &
       (Audit extends true ? ForbiddenAuditKeys : object)
   : never;
@@ -288,7 +248,7 @@ type OptionalKeys<T> = {
   [K in keyof T]-?: object extends Pick<T, K> ? K : never;
 }[keyof T];
 
-type RemovableKeys<D> = D extends EntityDefinitionBase<string, infer A, IndexName, boolean>
+type RemovableKeys<D> = D extends EntityDefinition<string, infer A, IndexName, boolean>
   ? OptionalKeys<Omit<A, keyof BaseEntity | 'type' | AuditFieldKey>> & string
   : never;
 
@@ -324,7 +284,7 @@ type IndexQueryParams<A extends BaseEntity, I extends IndexName> = {
   } & BaseQueryParams;
 }[I];
 
-export type QueryParams<D> = D extends EntityDefinitionBase<
+export type QueryParams<D> = D extends EntityDefinition<
   string,
   infer A,
   infer I,
@@ -335,9 +295,10 @@ export type QueryParams<D> = D extends EntityDefinitionBase<
       | IndexQueryParams<A, I>
   : never;
 
-export type AnyEntityDefinition = EntityDefinitionBase<string, BaseEntity, IndexName, boolean>;
+/** Any definition `defineEntity` returns; the constraint for an entities map. */
+export type AnyEntityDefinition = EntityDefinition<string, BaseEntity, IndexName, boolean>;
 
-type DefKey<D> = D extends EntityDefinitionBase<string, infer A, IndexName, boolean>
+type DefKey<D> = D extends EntityDefinition<string, infer A, IndexName, boolean>
   ? EntityKey<A['PK'], A['SK']>
   : never;
 
@@ -650,20 +611,10 @@ const readLibraryVersion = async (): Promise<string> => {
   }
 };
 
-/** Any definition produced by the template form of `defineEntity`. */
-export type AnyTemplateEntityDefinition = TemplateEntityDefinition<
-  string,
-  BaseEntity,
-  IndexName,
-  boolean,
-  KeyTemplates,
-  IndexTemplates
->;
-
 export interface SyncMetadataOptions<Actor extends object> {
   tableName: string;
-  /** The same entities map given to `createDynamoClient` (template-form entities). */
-  entities: Record<string, AnyTemplateEntityDefinition>;
+  /** The same entities map given to `createDynamoClient`. */
+  entities: Record<string, AnyEntityDefinition>;
   /** Recorded as `syncedBy` on the TABLE item. */
   getActor: () => Actor | Promise<Actor>;
   client?: DynamoDBClient;
@@ -684,11 +635,6 @@ export const syncMetadata = async <Actor extends object>({
   const defs = Object.values(entities);
   const seen = new Set<string>();
   for (const def of defs) {
-    if (!def.keys || Array.isArray(def.indexes)) {
-      throw new Error(
-        `syncMetadata: entity '${def.type}' has no key templates; define it with defineEntity<Attrs>()(type, config)`,
-      );
-    }
     if (seen.has(def.type)) {
       throw new Error(`syncMetadata: entity type '${def.type}' appears more than once`);
     }

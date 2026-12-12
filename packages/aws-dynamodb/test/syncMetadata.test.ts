@@ -231,17 +231,4 @@ describe('syncMetadata', () => {
     ).rejects.toThrow(/PORTFOLIO/);
     expect(await readMetadata()).toEqual(before);
   });
-
-  it('rejects an entity defined with the old type-parameter form', async () => {
-    const legacy = defineEntity<'LEGACY', { PK: string; SK: string }>('LEGACY');
-    await expect(
-      syncMetadata({
-        tableName,
-        // @ts-expect-error old-form definitions carry no key templates
-        entities: { legacy },
-        client: rawClient,
-        getActor,
-      }),
-    ).rejects.toThrow(/LEGACY/);
-  });
 });
