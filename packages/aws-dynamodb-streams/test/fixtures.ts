@@ -3,21 +3,20 @@ import { defineEntity } from '@bm8/aws-dynamodb';
 
 export type Actor = { id: string };
 
-type UserItem = {
-  PK: `USER#${string}`;
-  SK: `USER#${string}`;
+type UserAttrs = {
   name: string;
   email: string;
 };
 
-type CacheItem = {
-  PK: `CACHE#${string}`;
-  SK: `CACHE#${string}`;
+type CacheAttrs = {
   value: string;
 };
 
-export const userEntity = defineEntity<'USER', UserItem>('USER');
-export const cacheEntity = defineEntity<'CACHE', CacheItem, [], false>('CACHE', {
+export const userEntity = defineEntity<UserAttrs>()('USER', {
+  keys: { PK: 'USER#{_userId}', SK: 'USER#{_userId}' },
+});
+export const cacheEntity = defineEntity<CacheAttrs>()('CACHE', {
+  keys: { PK: 'CACHE#{_key}', SK: 'CACHE#{_key}' },
   audit: false,
 });
 
