@@ -16,35 +16,55 @@ pnpm add @bm8/aws-dynamodb
 
 ## Defining entities
 
+Describe each entity's keys as runtime string templates. You write the attribute type; `defineEntity` infers the key attributes (`PK`, `SK`, `GSI1PK`, ...) from the templates, so each key pattern is written once and is also available at runtime for [`syncMetadata`](#syncing-the-db_metadata-registry).
+
 ```ts
-import { defineEntity, type Entity } from '@bm8/aws-dynamodb';
+import { defineEntity } from '@bm8/aws-dynamodb';
 
 type UserAttrs = {
-  PK: `USER#${string}`;
-  SK: `USER#${string}`;
-  GSI1PK?: 'USERS';
-  GSI1SK?: string;
+  userId: string;
   name: string;
   email: string;
 };
 
-export const userEntity = defineEntity<'USER', UserAttrs, ['GSI1']>(
-  'USER',
-  { indexes: ['GSI1'] },
-);
+export const userEntity = defineEntity<UserAttrs>()('USER', {
+  keys: { PK: 'USER#{userId}', SK: 'USER#{userId}' },
+  indexes: { GSI1: { PK: 'USERS', SK: '{_sortName}', sparse: true } },
+  description: 'A registered user',
+});
 
 type OrderAttrs = {
-  PK: `USER#${string}`;
-  SK: `ORDER#${string}`;
+  userId: string;
+  orderId: string;
   total: number;
 };
 
-export const orderEntity = defineEntity<'ORDER', OrderAttrs>('ORDER');
+export const orderEntity = defineEntity<OrderAttrs>()('ORDER', {
+  keys: { PK: 'USER#{userId}', SK: 'ORDER#{orderId}' },
+});
 
 export const entities = { user: userEntity, order: orderEntity };
 ```
 
-The first generic must be uppercase — the type tag is enforced as `Uppercase<TType>`.
+`defineEntity` is curried: `defineEntity<Attrs>()(type, config)`. The attribute type is the only explicit type parameter; everything else is inferred from `config`:
+
+- `keys`: the `PK` and `SK` templates.
+- `indexes` (optional): a map from `GSI1` / `GSI2` to `{ PK, SK, sparse? }`. The index's key attributes are `<index>PK` / `<index>SK`. With `sparse: true` they are optional, so items can be left out of the index; otherwise they are required.
+- `audit` (optional, default `true`): adds `createdAt`/`createdBy`/`modifiedAt`/`modifiedBy` on writes.
+- `description` (optional): a short human description, recorded in the metadata registry.
+
+Templates use this grammar:
+
+| Template | Inferred type |
+| --- | --- |
+| `'USER#{userId}'` | `` `USER#${string}` `` |
+| `'DAY#{day:number}'` | `` `DAY#${number}` `` |
+| `['LISTING#{code}', 'ETP#{code}']` | `` `LISTING#${string}` \| `ETP#${string}` `` |
+| `'PROFILE'` (no placeholders) | `'PROFILE'` |
+
+A placeholder must name an attribute of `Attrs`, or it is a compile error. A placeholder starting with `_` (e.g. `{_sortName}`) is a label only: use it to document a key part that isn't stored as its own attribute.
+
+The type string must be uppercase (enforced as `Uppercase<TType>`). `DB_METADATA` is reserved: `defineEntity` throws if given it as a type.
 
 ## Creating the client
 
@@ -56,6 +76,8 @@ import { entities } from './entities';
 const db = createDynamoClient({
   tableName: 'app-table',
   entities,
+  // recorded as createdBy / modifiedBy on audited entities
+  getActor: () => ({ userId: 'system' }),
   // optional: pass your own DynamoDBClient (region, endpoint, credentials, etc.)
   client: new DynamoDBClient({}),
 });
@@ -75,6 +97,7 @@ await db.user.put({
   SK: 'USER#1',
   GSI1PK: 'USERS',
   GSI1SK: 'alice',
+  userId: '1',
   name: 'Alice',
   email: 'alice@example.com',
 });
@@ -115,7 +138,7 @@ Like `update`, but creates the item if it does not exist. Sets `type` on insert.
 ```ts
 await db.user.upsert(
   { PK: 'USER#2', SK: 'USER#2' },
-  { name: 'Bob', email: 'bob@example.com' },
+  { userId: '2', name: 'Bob', email: 'bob@example.com' },
 );
 ```
 
@@ -159,6 +182,29 @@ const latestOrders = await db.order.pagedQuery({
 ```
 
 `limit` must be a positive integer, or omitted to read every match; any other value throws a `RangeError` before querying. It is sent to DynamoDB as `Limit` (the number still needed on each page), so a small `limit` reads only that many items instead of a full 1 MB page. `pagedQuery` keeps paging until `limit` items are collected or the query is exhausted.
+
+## Syncing the `DB_METADATA` registry
+
+`syncMetadata` writes a self-describing partition, `PK = DB_METADATA`, into the table, generated from the same entities map you give `createDynamoClient`. A Query on that PK in the AWS console shows:
+
+- `SK = TABLE`: the table name, index names, entity types, library version, and `syncedAt` / `syncedBy`.
+- `SK = ENTITY#<TYPE>`: one per entity, with its `clientKey`, key templates as written, index templates and `sparse` flags, `audit` and `description`.
+- `SK = INDEX#<name>`: one per GSI in use, with its key schema and `usedBy`, every entity on that index and its templates there.
+
+```ts
+import { syncMetadata } from '@bm8/aws-dynamodb';
+import { entities } from './entities';
+
+await syncMetadata({
+  tableName: 'app-table',
+  entities,
+  // recorded as syncedBy on the TABLE item
+  getActor: () => ({ userId: 'deploy' }),
+  // optional: pass your own DynamoDBClient
+});
+```
+
+It writes every item, then deletes any other `DB_METADATA` item, so removed or renamed entities and unused indexes disappear. It is idempotent: run it from your own script after each deploy. It is never called by `createDynamoClient`, so runtime code needs no access to the partition. It needs `dynamodb:Query`, `PutItem` and `DeleteItem` on the table, and never scans or calls `DescribeTable`.
 
 ## Testing
 
