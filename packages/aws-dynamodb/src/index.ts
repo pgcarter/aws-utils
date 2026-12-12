@@ -193,6 +193,9 @@ export function defineEntity(): <TType extends string>(
   };
 }
 
+/** The attribute type (keys included) of a definition `defineEntity` returns. */
+export type EntityAttrs<D extends AnyEntityDefinition> = NonNullable<D['__attrs']>;
+
 export type ResolvedEntity<D, Actor extends object> = D extends EntityDefinition<
   infer T,
   infer A,

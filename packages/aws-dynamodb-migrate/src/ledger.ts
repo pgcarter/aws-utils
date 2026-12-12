@@ -1,5 +1,10 @@
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { createDynamoClient, defineEntity, type DynamoClient } from '@bm8/aws-dynamodb';
+import {
+  createDynamoClient,
+  defineEntity,
+  type DynamoClient,
+  type EntityAttrs,
+} from '@bm8/aws-dynamodb';
 
 /** The partition every ledger row (and the lock) lives in, within the user's table. */
 export const LEDGER_PK = 'DB_MIGRATE' as const;
@@ -29,7 +34,7 @@ const ledgerEntity = defineEntity<{
  * Lives in the target table's `DB_MIGRATE` partition, alongside the lock row;
  * read it with {@link readLedger}, which separates the two by `type`.
  */
-export type LedgerAttrs = NonNullable<(typeof ledgerEntity)['__attrs']>;
+export type LedgerAttrs = EntityAttrs<typeof ledgerEntity>;
 
 const ledgerEntities = { ledger: ledgerEntity };
 
