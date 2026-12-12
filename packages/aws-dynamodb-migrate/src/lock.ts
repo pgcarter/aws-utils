@@ -8,6 +8,16 @@ import type { MigrationLogger } from './logger.js';
 /** The single sort key the lock row occupies within the `DB_MIGRATE` partition. */
 export const LOCK_SK = 'LOCK' as const;
 
+const lockEntity = defineEntity<{
+  actor: string; // the actor id that holds the lock
+  acquiredAt: string; // ISO timestamp the lock was taken
+  runId: string; // unique per run; release is conditional on it still matching
+}>()('DB_MIGRATE_LOCK', {
+  keys: { PK: LEDGER_PK, SK: LOCK_SK },
+  audit: false,
+  description: 'The migration lock, present while a run is in progress',
+});
+
 /**
  * The lock row: a single item whose mere presence in the `DB_MIGRATE` partition
  * means a run is in progress. Carries who took it and when, so a stale lock left
@@ -15,18 +25,7 @@ export const LOCK_SK = 'LOCK' as const;
  * unique to the run that took it, so a run only ever releases its own lock. Its own `type`
  * discriminator (`DB_MIGRATE_LOCK`) lets `readLedger` tell it apart from ledger rows.
  */
-export type LockAttrs = {
-  PK: typeof LEDGER_PK;
-  SK: typeof LOCK_SK;
-  actor: string; // the actor id that holds the lock
-  acquiredAt: string; // ISO timestamp the lock was taken
-  runId: string; // unique per run; release is conditional on it still matching
-};
-
-const lockEntity = defineEntity<'DB_MIGRATE_LOCK', LockAttrs, readonly [], false>(
-  'DB_MIGRATE_LOCK',
-  { audit: false },
-);
+export type LockAttrs = NonNullable<(typeof lockEntity)['__attrs']>;
 
 const lockEntities = { lock: lockEntity };
 

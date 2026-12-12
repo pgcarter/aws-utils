@@ -6,11 +6,7 @@ export const TEST_ACTOR: Actor = { id: 'tester' };
 
 export const getActor = (): Actor => TEST_ACTOR;
 
-export type UserItem = {
-  PK: `USER#${string}`;
-  SK: `USER#${string}`;
-  GSI1PK?: 'USERS';
-  GSI1SK?: string;
+type UserAttrs = {
   name: string;
   email: string;
   status?: string;
@@ -18,9 +14,12 @@ export type UserItem = {
   afterMark?: string;
 };
 
-export const userEntity = defineEntity<'USER', UserItem, ['GSI1']>('USER', {
-  indexes: ['GSI1'],
+export const userEntity = defineEntity<UserAttrs>()('USER', {
+  keys: { PK: 'USER#{_userId}', SK: 'USER#{_userId}' },
+  indexes: { GSI1: { PK: 'USERS', SK: '{_lowerName}', sparse: true } },
 });
+
+export type UserItem = NonNullable<(typeof userEntity)['__attrs']>;
 
 export const entities = { user: userEntity };
 
