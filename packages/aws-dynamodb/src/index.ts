@@ -7,6 +7,7 @@ import {
   QueryCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { LIBRARY_VERSION } from './version.js';
 
 export type IndexName = 'GSI1' | 'GSI2';
 
@@ -602,23 +603,6 @@ export const createDynamoClient = <
   return result;
 };
 
-/**
- * This package's version, read from its package.json (one level above both
- * `src/` and `dist/`). Read lazily so runtime code that never syncs, including
- * bundled Lambdas, never touches the filesystem. `unknown` if unreadable.
- */
-const readLibraryVersion = async (): Promise<string> => {
-  try {
-    const { readFile } = await import('node:fs/promises');
-    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-    return pkg.name === '@bm8/aws-dynamodb' && typeof pkg.version === 'string'
-      ? pkg.version
-      : 'unknown';
-  } catch {
-    return 'unknown';
-  }
-};
-
 export interface SyncMetadataOptions<Actor extends object> {
   tableName: string;
   /** The same entities map given to `createDynamoClient`. */
@@ -658,7 +642,7 @@ export const syncMetadata = async <Actor extends object>({
       tableName,
       indexes: indexNames,
       entityTypes: defs.map((def) => def.type),
-      libraryVersion: await readLibraryVersion(),
+      libraryVersion: LIBRARY_VERSION,
       syncedAt: new Date().toISOString(),
       syncedBy: await getActor(),
     },
