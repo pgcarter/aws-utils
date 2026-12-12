@@ -14,9 +14,10 @@ browsing the table's entities and key patterns in the AWS console. See
 
 Other changes:
 
-- `TemplateEntityDefinition` is renamed `EntityDefinition`, now the only
-  definition type. `EntityDefinitionBase` is removed.
-- `DB_METADATA` is reserved: `defineEntity` throws if given it as a type.
+- `DB_METADATA` is reserved: `defineEntity` throws if given it as a type or as
+  a partition key template (`keys.PK` or an index PK).
+- New `EntityAttrs<typeof entity>` type helper gives a definition's attribute
+  type, keys included.
 - `@bm8/aws-dynamodb-migrate` defines its ledger and lock entities with the new
   form; the `DB_MIGRATE` partition is unchanged.
 - `@bm8/aws-dynamodb-streams` entity maps accept the new definitions; handler

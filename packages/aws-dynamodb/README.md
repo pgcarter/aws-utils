@@ -64,7 +64,7 @@ Templates use this grammar:
 
 A placeholder must name an attribute of `Attrs`, or it is a compile error. A placeholder starting with `_` (e.g. `{_sortName}`) is a label only: use it to document a key part that isn't stored as its own attribute.
 
-The type string must be uppercase (enforced as `Uppercase<TType>`). `DB_METADATA` is reserved: `defineEntity` throws if given it as a type.
+The type string must be uppercase (enforced as `Uppercase<TType>`). `DB_METADATA` is reserved: `defineEntity` throws if given it as a type or as a partition key template (`keys.PK`, an element of a `keys.PK` array, or an index PK).
 
 ## Creating the client
 
