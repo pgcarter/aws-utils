@@ -171,9 +171,17 @@ export interface EntityDefinition<
   readonly __indexes?: TIndexes;
 }
 
-const assertNotReserved = (type: string) => {
+const isReservedPk = (template: KeyTemplate) =>
+  (typeof template === 'string' ? [template] : template).includes(DB_METADATA);
+
+/** `DB_METADATA` is reserved as an entity type and as a partition key value. */
+const assertNotReserved = (type: string, config: EntityConfig) => {
   if (type === DB_METADATA) {
     throw new Error(`defineEntity: '${DB_METADATA}' is a reserved entity type`);
+  }
+  const pkTemplates = [config.keys.PK, ...Object.values(config.indexes ?? {}).map((t) => t.PK)];
+  if (pkTemplates.some(isReservedPk)) {
+    throw new Error(`defineEntity: '${DB_METADATA}' is a reserved partition key (in ${type})`);
   }
 };
 
@@ -203,7 +211,7 @@ export function defineEntity<TAttrs extends object>(): <
 >;
 export function defineEntity(): unknown {
   return (type: string, config: EntityConfig) => {
-    assertNotReserved(type);
+    assertNotReserved(type, config);
     return {
       type,
       audit: config.audit ?? true,
