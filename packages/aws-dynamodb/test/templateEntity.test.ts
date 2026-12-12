@@ -135,6 +135,24 @@ describe('template-based defineEntity', () => {
       defineEntity<ProfileAttrs>()('DB_METADATA', { keys: { PK: 'X', SK: 'Y' } }),
     ).toThrow(/reserved/);
   });
+
+  // syncMetadata deletes stale items in the DB_METADATA partition, so no
+  // entity may write there.
+  it.each([
+    ['keys.PK', { keys: { PK: 'DB_METADATA', SK: 'Y' } }],
+    ['an element of a keys.PK array', { keys: { PK: ['X#{userId}', 'DB_METADATA'], SK: 'Y' } }],
+    ['an index PK', { keys: { PK: 'X', SK: 'Y' }, indexes: { GSI2: { PK: 'DB_METADATA', SK: 'Y' } } }],
+  ] as const)('throws when %s is the reserved DB_METADATA partition', (_where, config) => {
+    expect(() => defineEntity<ProfileAttrs>()('RESERVED_PK', config)).toThrow(
+      /DB_METADATA.*reserved/,
+    );
+  });
+
+  it('accepts a PK that merely contains DB_METADATA', () => {
+    expect(() =>
+      defineEntity<ProfileAttrs>()('NEAR_MISS', { keys: { PK: 'DB_METADATA#{userId}', SK: 'Y' } }),
+    ).not.toThrow();
+  });
 });
 
 function _typeParameterFormIsGone() {
