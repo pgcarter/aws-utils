@@ -458,3 +458,24 @@ describe('createStreamProcessor', () => {
     });
   });
 });
+
+// Type-only guard: handlers get typed old and new images for template-form entities.
+function _handlerImagesAreTyped() {
+  createStreamProcessor<typeof entities, Actor>({ entities })
+    .on('MODIFY', 'user', ({ oldEntity, newEntity }) => {
+      const pk: `USER#${string}` = newEntity.PK;
+      const name: string = oldEntity.name;
+      const by: Actor = newEntity.modifiedBy;
+      // @ts-expect-error - the user entity has no `value` attribute
+      void newEntity.value;
+      void [pk, name, by];
+    })
+    .on('INSERT', 'cache', ({ entity }) => {
+      const sk: `CACHE#${string}` = entity.SK;
+      const value: string = entity.value;
+      // @ts-expect-error - the cache entity has audit fields off
+      void entity.createdBy;
+      void [sk, value];
+    });
+}
+void _handlerImagesAreTyped;
