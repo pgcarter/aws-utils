@@ -35,7 +35,12 @@ export type AuditFields<Actor extends object> = {
   modifiedBy: Actor;
 };
 
-export interface EntityDefinition<
+/**
+ * Fields every entity definition shares, old and template form alike. The
+ * client and its types read only these. `__attrs` and `__indexes` are
+ * type-only carriers and are never set at runtime.
+ */
+export interface EntityDefinitionBase<
   TType extends string = string,
   TAttrs extends BaseEntity = BaseEntity,
   TIndexes extends IndexName = never,
@@ -43,11 +48,180 @@ export interface EntityDefinition<
 > {
   type: TType;
   audit: TAudit;
-  indexes: readonly TIndexes[];
   readonly __attrs?: TAttrs;
+  readonly __indexes?: TIndexes;
 }
 
-export const defineEntity = <
+/** Definition produced by the type-parameter form of `defineEntity`. */
+export interface EntityDefinition<
+  TType extends string = string,
+  TAttrs extends BaseEntity = BaseEntity,
+  TIndexes extends IndexName = never,
+  TAudit extends boolean = true,
+> extends EntityDefinitionBase<TType, TAttrs, TIndexes, TAudit> {
+  indexes: readonly TIndexes[];
+}
+
+/** Reserved PK value and entity type for the table's metadata registry. */
+export const DB_METADATA = 'DB_METADATA';
+
+/**
+ * A key template: literal text with `{name}` placeholders (`{name:number}` for
+ * a numeric part), or an array of such templates for a union key.
+ */
+export type KeyTemplate = string | readonly string[];
+
+type PlaceholderType<P extends string> = P extends `${string}:number` ? number : string;
+
+type ParseTemplate<S extends string> = S extends `${infer Pre}{${infer P}}${infer Rest}`
+  ? `${Pre}${PlaceholderType<P>}${ParseTemplate<Rest>}`
+  : S;
+
+/** The key value type a template (or array of templates) describes. */
+export type TemplateKey<T extends KeyTemplate> = T extends readonly string[]
+  ? ParseTemplate<T[number]>
+  : T extends string
+    ? ParseTemplate<T>
+    : never;
+
+type PlaceholderName<P extends string> = P extends `${infer N}:number` ? N : P;
+
+type TemplatePlaceholders<S extends string> = S extends `${string}{${infer P}}${infer Rest}`
+  ? PlaceholderName<P> | TemplatePlaceholders<Rest>
+  : never;
+
+/** Placeholders in a template that name no attribute and aren't `_` labels. */
+type UnknownPlaceholders<T extends KeyTemplate, TAttrs> = Exclude<
+  TemplatePlaceholders<T extends readonly string[] ? T[number] : T & string>,
+  (keyof TAttrs & string) | `_${string}`
+>;
+
+type CheckTemplates<T, TAttrs> = {
+  [K in keyof T as T[K] extends KeyTemplate
+    ? [UnknownPlaceholders<T[K], TAttrs>] extends [never]
+      ? never
+      : K
+    : never]: T[K] extends KeyTemplate
+    ? { unknownPlaceholder: UnknownPlaceholders<T[K], TAttrs> }
+    : never;
+};
+
+/** Makes a placeholder naming no attribute a compile error at that template. */
+type CheckConfig<TAttrs, C extends EntityConfig> = {
+  keys: CheckTemplates<C['keys'], TAttrs>;
+} & (C['indexes'] extends IndexTemplates
+  ? { indexes: { [I in keyof C['indexes']]: CheckTemplates<C['indexes'][I], TAttrs> } }
+  : unknown);
+
+export interface KeyTemplates {
+  PK: KeyTemplate;
+  SK: KeyTemplate;
+}
+
+export interface IndexKeyTemplates extends KeyTemplates {
+  /** Items may omit this index's key attributes, leaving them out of the index. */
+  sparse?: boolean;
+}
+
+export type IndexTemplates = { [I in IndexName]?: IndexKeyTemplates };
+
+export interface EntityConfig {
+  keys: KeyTemplates;
+  indexes?: IndexTemplates;
+  audit?: boolean;
+  description?: string;
+}
+
+type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never) extends (
+  i: infer I,
+) => void
+  ? I
+  : never;
+
+type IndexKeyAttrs<I extends IndexName, T extends IndexKeyTemplates> = {
+  [K in `${I}PK`]: TemplateKey<T['PK']>;
+} & { [K in `${I}SK`]: TemplateKey<T['SK']> } extends infer A
+  ? T['sparse'] extends true
+    ? Partial<A>
+    : A
+  : never;
+
+type ConfigIndexes<C extends EntityConfig> = keyof C['indexes'] & IndexName;
+
+type IndexAttrs<C extends EntityConfig> = [ConfigIndexes<C>] extends [never]
+  ? unknown
+  : UnionToIntersection<
+      {
+        [I in ConfigIndexes<C>]: C['indexes'][I] extends IndexKeyTemplates
+          ? IndexKeyAttrs<I, C['indexes'][I]>
+          : never;
+      }[ConfigIndexes<C>]
+    >;
+
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
+
+type TemplateAttrs<TAttrs extends object, C extends EntityConfig> = Simplify<
+  TAttrs & {
+    PK: TemplateKey<C['keys']['PK']>;
+    SK: TemplateKey<C['keys']['SK']>;
+  } & IndexAttrs<C>
+>;
+
+/** Runtime form of an index's templates, with `sparse` always present. */
+type ResolvedIndexTemplates<T extends IndexTemplates | undefined> = {
+  [I in keyof T & IndexName]: T[I] extends IndexKeyTemplates
+    ? { PK: T[I]['PK']; SK: T[I]['SK']; sparse: T[I]['sparse'] extends true ? true : false }
+    : never;
+};
+
+type ConfigAudit<C extends EntityConfig> = C['audit'] extends false ? false : true;
+
+/** Definition produced by the template form of `defineEntity`. */
+export interface TemplateEntityDefinition<
+  TType extends string = string,
+  TAttrs extends BaseEntity = BaseEntity,
+  TIndexes extends IndexName = never,
+  TAudit extends boolean = true,
+  TKeys extends KeyTemplates = KeyTemplates,
+  TIndexTemplates extends IndexTemplates = IndexTemplates,
+> extends EntityDefinitionBase<TType, TAttrs, TIndexes, TAudit> {
+  keys: TKeys;
+  indexes: TIndexTemplates;
+  description?: string;
+}
+
+const assertNotReserved = (type: string) => {
+  if (type === DB_METADATA) {
+    throw new Error(`defineEntity: '${DB_METADATA}' is a reserved entity type`);
+  }
+};
+
+/**
+ * Defines an entity from runtime key templates. The attribute type is the only
+ * explicit type parameter; key attribute types are inferred from the templates.
+ *
+ * ```ts
+ * defineEntity<PortfolioAttrs>()('PORTFOLIO', {
+ *   keys: { PK: 'USER#{userId}', SK: 'PORTFOLIO#{portfolioId}' },
+ * });
+ * ```
+ */
+export function defineEntity<TAttrs extends object>(): <
+  TType extends string,
+  const C extends EntityConfig,
+>(
+  type: TType extends Uppercase<TType> ? TType : never,
+  config: C & CheckConfig<TAttrs, C>,
+) => TemplateEntityDefinition<
+  TType,
+  TemplateAttrs<TAttrs, C>,
+  ConfigIndexes<C>,
+  ConfigAudit<C>,
+  C['keys'],
+  ResolvedIndexTemplates<C['indexes']>
+>;
+/** @deprecated Type-parameter form; use `defineEntity<Attrs>()(type, config)`. */
+export function defineEntity<
   TType extends string,
   TAttrs extends BaseEntity,
   const TIndexes extends readonly IndexName[] = readonly [],
@@ -55,13 +229,37 @@ export const defineEntity = <
 >(
   type: TType extends Uppercase<TType> ? TType : never,
   options?: { indexes?: TIndexes; audit?: TAudit },
-): EntityDefinition<TType, TAttrs, TIndexes[number], TAudit> => ({
-  type,
-  audit: (options?.audit ?? true) as TAudit,
-  indexes: (options?.indexes ?? []) as readonly TIndexes[number][],
-});
+): EntityDefinition<TType, TAttrs, TIndexes[number], TAudit>;
+export function defineEntity(
+  ...args: [] | [string, { indexes?: readonly IndexName[]; audit?: boolean }?]
+): unknown {
+  if (args.length === 0) {
+    return (type: string, config: EntityConfig) => {
+      assertNotReserved(type);
+      return {
+        type,
+        audit: config.audit ?? true,
+        keys: config.keys,
+        indexes: Object.fromEntries(
+          Object.entries(config.indexes ?? {}).map(([name, t]) => [
+            name,
+            { PK: t.PK, SK: t.SK, sparse: t.sparse ?? false },
+          ]),
+        ),
+        ...(config.description === undefined ? {} : { description: config.description }),
+      };
+    };
+  }
+  const [type, options] = args;
+  assertNotReserved(type);
+  return {
+    type,
+    audit: options?.audit ?? true,
+    indexes: options?.indexes ?? [],
+  };
+}
 
-export type ResolvedEntity<D, Actor extends object> = D extends EntityDefinition<
+export type ResolvedEntity<D, Actor extends object> = D extends EntityDefinitionBase<
   infer T,
   infer A,
   IndexName,
@@ -72,16 +270,16 @@ export type ResolvedEntity<D, Actor extends object> = D extends EntityDefinition
 
 type ForbiddenAuditKeys = { [K in AuditFieldKey]?: never };
 
-type PutInput<D> = D extends EntityDefinition<string, infer A, IndexName, infer Audit>
+type PutInput<D> = D extends EntityDefinitionBase<string, infer A, IndexName, infer Audit>
   ? Omit<A, AuditFieldKey> & (Audit extends true ? ForbiddenAuditKeys : object)
   : never;
 
-type UpdatePatch<D> = D extends EntityDefinition<string, infer A, IndexName, infer Audit>
+type UpdatePatch<D> = D extends EntityDefinitionBase<string, infer A, IndexName, infer Audit>
   ? Omit<A, keyof BaseEntity | AuditFieldKey> &
       (Audit extends true ? ForbiddenAuditKeys : object)
   : never;
 
-type UpdateInput<D> = D extends EntityDefinition<string, infer A, IndexName, infer Audit>
+type UpdateInput<D> = D extends EntityDefinitionBase<string, infer A, IndexName, infer Audit>
   ? Partial<Omit<A, keyof BaseEntity | 'type' | AuditFieldKey>> &
       (Audit extends true ? ForbiddenAuditKeys : object)
   : never;
@@ -90,7 +288,7 @@ type OptionalKeys<T> = {
   [K in keyof T]-?: object extends Pick<T, K> ? K : never;
 }[keyof T];
 
-type RemovableKeys<D> = D extends EntityDefinition<string, infer A, IndexName, boolean>
+type RemovableKeys<D> = D extends EntityDefinitionBase<string, infer A, IndexName, boolean>
   ? OptionalKeys<Omit<A, keyof BaseEntity | 'type' | AuditFieldKey>> & string
   : never;
 
@@ -126,7 +324,7 @@ type IndexQueryParams<A extends BaseEntity, I extends IndexName> = {
   } & BaseQueryParams;
 }[I];
 
-export type QueryParams<D> = D extends EntityDefinition<
+export type QueryParams<D> = D extends EntityDefinitionBase<
   string,
   infer A,
   infer I,
@@ -137,9 +335,9 @@ export type QueryParams<D> = D extends EntityDefinition<
       | IndexQueryParams<A, I>
   : never;
 
-export type AnyEntityDefinition = EntityDefinition<string, BaseEntity, IndexName, boolean>;
+export type AnyEntityDefinition = EntityDefinitionBase<string, BaseEntity, IndexName, boolean>;
 
-type DefKey<D> = D extends EntityDefinition<string, infer A, IndexName, boolean>
+type DefKey<D> = D extends EntityDefinitionBase<string, infer A, IndexName, boolean>
   ? EntityKey<A['PK'], A['SK']>
   : never;
 
