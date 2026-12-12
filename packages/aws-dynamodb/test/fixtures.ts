@@ -6,30 +6,28 @@ export const TEST_ACTOR: Actor = { id: 'tester' };
 
 export const getActor = (): Actor => TEST_ACTOR;
 
-export const userEntity = defineEntity<'USER', UserItem, ['GSI1']>('USER', {
-  indexes: ['GSI1'],
+type UserAttrs = {
+  name: string;
+  email: string;
+};
+
+export const userEntity = defineEntity<UserAttrs>()('USER', {
+  keys: { PK: 'USER#{_userId}', SK: 'USER#{_userId}' },
+  indexes: { GSI1: { PK: 'USERS', SK: '{_lowerName}', sparse: true } },
 });
 
-type CacheItem = {
-  PK: `CACHE#${string}`;
-  SK: `CACHE#${string}`;
+type CacheAttrs = {
   value: string;
 };
 
-export const cacheEntity = defineEntity<'CACHE', CacheItem, [], false>('CACHE', {
+export const cacheEntity = defineEntity<CacheAttrs>()('CACHE', {
+  keys: { PK: 'CACHE#{_key}', SK: 'CACHE#{_key}' },
   audit: false,
 });
 
 export const entities = { user: userEntity, cache: cacheEntity };
 
-type UserItem = {
-  PK: `USER#${string}`;
-  SK: `USER#${string}`;
-  GSI1PK?: 'USERS';
-  GSI1SK?: string;
-  name: string;
-  email: string;
-};
+type UserItem = NonNullable<(typeof userEntity)['__attrs']>;
 
 export const makeUser = (overrides: Partial<UserItem> = {}): UserItem => {
   const id = overrides.PK ?? `USER#${Math.random().toString(36).slice(2, 10)}`;
