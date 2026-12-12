@@ -7,7 +7,11 @@ import {
   QueryCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { LIBRARY_VERSION } from './version.js';
+import { DB_METADATA } from './syncMetadata.js';
+import type { CheckTemplates, KeyTemplate, TemplateKey } from './templates.js';
+
+export { DB_METADATA, syncMetadata, type SyncMetadataOptions } from './syncMetadata.js';
+export type { KeyTemplate, TemplateKey } from './templates.js';
 
 export type IndexName = 'GSI1' | 'GSI2';
 
@@ -34,50 +38,6 @@ export type AuditFields<Actor extends object> = {
   createdBy: Actor;
   modifiedAt: string;
   modifiedBy: Actor;
-};
-
-/** Reserved PK value and entity type for the table's metadata registry. */
-export const DB_METADATA = 'DB_METADATA';
-
-/**
- * A key template: literal text with `{name}` placeholders (`{name:number}` for
- * a numeric part), or an array of such templates for a union key.
- */
-export type KeyTemplate = string | readonly string[];
-
-type PlaceholderType<P extends string> = P extends `${string}:number` ? number : string;
-
-type ParseTemplate<S extends string> = S extends `${infer Pre}{${infer P}}${infer Rest}`
-  ? `${Pre}${PlaceholderType<P>}${ParseTemplate<Rest>}`
-  : S;
-
-/** The key value type a template (or array of templates) describes. */
-export type TemplateKey<T extends KeyTemplate> = T extends readonly string[]
-  ? ParseTemplate<T[number]>
-  : T extends string
-    ? ParseTemplate<T>
-    : never;
-
-type PlaceholderName<P extends string> = P extends `${infer N}:number` ? N : P;
-
-type TemplatePlaceholders<S extends string> = S extends `${string}{${infer P}}${infer Rest}`
-  ? PlaceholderName<P> | TemplatePlaceholders<Rest>
-  : never;
-
-/** Placeholders in a template that name no attribute and aren't `_` labels. */
-type UnknownPlaceholders<T extends KeyTemplate, TAttrs> = Exclude<
-  TemplatePlaceholders<T extends readonly string[] ? T[number] : T & string>,
-  (keyof TAttrs & string) | `_${string}`
->;
-
-type CheckTemplates<T, TAttrs> = {
-  [K in keyof T as T[K] extends KeyTemplate
-    ? [UnknownPlaceholders<T[K], TAttrs>] extends [never]
-      ? never
-      : K
-    : never]: T[K] extends KeyTemplate
-    ? { unknownPlaceholder: UnknownPlaceholders<T[K], TAttrs> }
-    : never;
 };
 
 /** Makes a placeholder naming no attribute a compile error at that template. */
@@ -210,8 +170,13 @@ export function defineEntity<TAttrs extends object>(): <
   C['keys'],
   ResolvedIndexTemplates<C['indexes']>
 >;
-export function defineEntity(): unknown {
-  return (type: string, config: EntityConfig) => {
+// `audit` and the index templates stay `any`: the overload's conditional types
+// are deferred here, so no concrete type is assignable to them.
+export function defineEntity(): <TType extends string>(
+  type: TType,
+  config: EntityConfig,
+) => EntityDefinition<TType, BaseEntity, never, any, KeyTemplates, any> {
+  return (type, config) => {
     assertNotReserved(type, config);
     return {
       type,
@@ -601,105 +566,4 @@ export const createDynamoClient = <
     };
   }
   return result;
-};
-
-export interface SyncMetadataOptions<Actor extends object> {
-  tableName: string;
-  /** The same entities map given to `createDynamoClient`. */
-  entities: Record<string, AnyEntityDefinition>;
-  /** Recorded as `syncedBy` on the TABLE item. */
-  getActor: () => Actor | Promise<Actor>;
-  client?: DynamoDBClient;
-}
-
-/**
- * Writes the table's `DB_METADATA` partition from code: one `TABLE` item, one
- * `ENTITY#<TYPE>` item per entity and one `INDEX#<name>` item per GSI in use,
- * then deletes any other `DB_METADATA` item. Idempotent; needs Query, PutItem
- * and DeleteItem on the table. Call it explicitly, e.g. from a deploy script.
- */
-export const syncMetadata = async <Actor extends object>({
-  tableName,
-  entities,
-  getActor,
-  client,
-}: SyncMetadataOptions<Actor>): Promise<void> => {
-  const defs = Object.values(entities);
-  const seen = new Set<string>();
-  for (const def of defs) {
-    if (seen.has(def.type)) {
-      throw new Error(`syncMetadata: entity type '${def.type}' appears more than once`);
-    }
-    seen.add(def.type);
-  }
-
-  const doc = DynamoDBDocumentClient.from(client ?? new DynamoDBClient({}));
-  const indexNames = [...new Set(defs.flatMap((def) => Object.keys(def.indexes)))].sort();
-
-  const items: Record<string, unknown>[] = [
-    {
-      SK: 'TABLE',
-      tableName,
-      indexes: indexNames,
-      entityTypes: defs.map((def) => def.type),
-      libraryVersion: LIBRARY_VERSION,
-      syncedAt: new Date().toISOString(),
-      syncedBy: await getActor(),
-    },
-  ];
-
-  for (const [clientKey, def] of Object.entries(entities)) {
-    items.push({
-      SK: `ENTITY#${def.type}`,
-      entityType: def.type,
-      clientKey,
-      keys: { PK: def.keys.PK, SK: def.keys.SK },
-      indexes: def.indexes,
-      audit: def.audit,
-      ...(def.description === undefined ? {} : { description: def.description }),
-    });
-  }
-
-  for (const index of indexNames) {
-    items.push({
-      SK: `INDEX#${index}`,
-      keySchema: [
-        { AttributeName: `${index}PK`, KeyType: 'HASH' },
-        { AttributeName: `${index}SK`, KeyType: 'RANGE' },
-      ],
-      usedBy: defs.flatMap((def) => {
-        const t = def.indexes[index as IndexName];
-        return t ? [{ entityType: def.type, PK: t.PK, SK: t.SK, sparse: t.sparse ?? false }] : [];
-      }),
-    });
-  }
-
-  for (const item of items) {
-    await doc.send(
-      new PutCommand({
-        TableName: tableName,
-        Item: { PK: DB_METADATA, type: DB_METADATA, ...item },
-      }),
-    );
-  }
-
-  const keep = new Set(items.map((item) => item.SK));
-  let exclusiveStartKey: Record<string, unknown> | undefined;
-  do {
-    const { Items, LastEvaluatedKey } = await doc.send(
-      new QueryCommand({
-        TableName: tableName,
-        KeyConditionExpression: '#pk = :pk',
-        ProjectionExpression: '#sk',
-        ExpressionAttributeNames: { '#pk': 'PK', '#sk': 'SK' },
-        ExpressionAttributeValues: { ':pk': DB_METADATA },
-        ExclusiveStartKey: exclusiveStartKey,
-      }),
-    );
-    for (const { SK } of Items ?? []) {
-      if (keep.has(SK)) continue;
-      await doc.send(new DeleteCommand({ TableName: tableName, Key: { PK: DB_METADATA, SK } }));
-    }
-    exclusiveStartKey = LastEvaluatedKey;
-  } while (exclusiveStartKey);
 };
