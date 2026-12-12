@@ -3,7 +3,10 @@
   "compilerOptions": {
     "outDir": "dist",
     "rootDir": "src",
-    "composite": true
+    "composite": true,
+    // `tsc -b` only needs declarations for project references; the JS in dist
+    // comes from tsup, which embeds __LIBRARY_VERSION__ (see tsup.config.ts).
+    "emitDeclarationOnly": true
   },
   "references": [{ "path": "../aws-core" }],
   "include": ["src/**/*"]
