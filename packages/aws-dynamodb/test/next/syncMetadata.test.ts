@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { CreateTableCommand, DeleteTableCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { defineEntity, type Entities, opaque, syncMetadata } from '../../src/next/index.js';
+import { createDynamoClient, defineEntity, type Entities, opaque, syncMetadata } from '../../src/next/index.js';
 import { makeClient } from './client';
 
 // A table of our own, as this partition is shared by everything in a table.
@@ -192,6 +192,7 @@ describe('syncMetadata', () => {
       ...defineEntity('PLAIN', { attributes: { id }, key: { PK: 'P#{id}', SK: 'P' } }),
       description: undefined,
       attributes: { id: { type: 'string', optional: undefined } },
+      indexes: { GSI1: undefined },
     } as const;
     await sync({ entities: { Plain } });
     expect((await readMetadata())['ENTITY#PLAIN']).toMatchObject({
@@ -199,6 +200,15 @@ describe('syncMetadata', () => {
       queries: {},
     });
   });
+});
+
+it("doesn't change how other users of the client marshall their writes", async () => {
+  const shared = makeClient();
+  const db = createDynamoClient({ tableName, entities, client: shared, getActor });
+  await syncMetadata({ tableName, client: shared, getActor, entities });
+  const tags = [undefined] as unknown as string[];
+  const write = db.Portfolio.upsert({ userId: 'u1', portfolioId: 'p1', mode: 'private', tags });
+  await expect(write).rejects.toThrow(/undefined/);
 });
 
 describe('prune: false', () => {
