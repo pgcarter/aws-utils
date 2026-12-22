@@ -27,4 +27,5 @@ export {
 export { conditionFailureIndexes, isConditionFailure } from './failures.js';
 export type { EntityQueries, Page, PageOptions, QueryOptions } from './queries.js';
 export type { StoredRow } from './rows.js';
+export { syncMetadata, type SyncMetadataOptions, type SyncMetadataResult } from './syncMetadata.js';
 export type { TransactClient, TransactOperation, TransactOperations } from './transact.js';
