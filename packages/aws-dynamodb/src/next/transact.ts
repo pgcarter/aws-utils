@@ -101,6 +101,8 @@ export const createTransact = ({
 
   return async (build: (client: typeof tx) => readonly PendingOperation[]): Promise<void> => {
     const operations = build(tx);
+    // DynamoDB rejects an empty transaction, but having nothing to write isn't a mistake.
+    if (operations.length === 0) return;
     const audit = operations.some(({ isAudited }) => isAudited) ? await getAudit() : undefined;
     const command = new TransactWriteCommand({
       TransactItems: operations.map(({ isAudited, toItem }) => toItem(isAudited ? audit : undefined)),
