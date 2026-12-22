@@ -26,4 +26,24 @@ export const valuationEntity = defineEntity('NEXT_VALUATION', {
   audit: false,
 });
 
-export const entities = { Membership: membershipEntity, Valuation: valuationEntity };
+export const taskEntity = defineEntity('NEXT_TASK', {
+  attributes: {
+    taskId: { type: 'string' },
+    owner: { type: 'string' },
+    status: { type: { oneOf: ['open', 'done'] } },
+    dueAt: { type: 'string', optional: true },
+    note: { type: 'string', optional: true },
+  },
+  key: { PK: 'NEXT_TASK#{taskId}', SK: 'TASK' },
+  indexes: {
+    // Open or done tasks by due date; tasks with no due date aren't listed.
+    GSI1: { PK: 'NEXT_DUE#{status}', SK: '{dueAt}#{taskId}', sparse: true },
+    GSI2: { PK: 'NEXT_OWNER#{owner}', SK: '{status}#{taskId}' },
+  },
+});
+
+export const entities = {
+  Membership: membershipEntity,
+  Task: taskEntity,
+  Valuation: valuationEntity,
+};

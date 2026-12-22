@@ -1,29 +1,19 @@
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as current from '../../src/index.js';
-import { createDynamoClient, type DynamoClient } from '../../src/next/index.js';
+import type { DynamoClient } from '../../src/next/index.js';
 import { type Actor, getActor, TEST_ACTOR } from '../fixtures';
-import { entities } from './fixtures';
-
-const endpoint = process.env.DYNAMODB_TEST_ENDPOINT!;
-const tableName = process.env.DYNAMODB_TEST_TABLE!;
+import { makeClient, makeDb, offline, tableName } from './client';
+import type { entities } from './fixtures';
 
 const NOW = '2026-04-25T12:00:00.000Z';
-
-const makeClient = (at = endpoint) =>
-  new DynamoDBClient({
-    endpoint: at,
-    region: 'local',
-    credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
-    maxAttempts: 1,
-  });
 
 let rawClient: DynamoDBClient;
 let db: DynamoClient<typeof entities, Actor>;
 
 beforeAll(() => {
   rawClient = makeClient();
-  db = createDynamoClient({ tableName, entities, client: rawClient, getActor });
+  db = makeDb(rawClient);
 });
 
 beforeEach(() => {
@@ -124,27 +114,18 @@ describe('create and get', () => {
   });
 
   describe('a missing or empty key attribute', () => {
-    // Nothing listens here, so reaching the network would fail with a different error.
-    const offline = () =>
-      createDynamoClient({
-        tableName,
-        entities,
-        client: makeClient('http://127.0.0.1:1'),
-        getActor,
-      });
-
     it('stops a get', async () => {
-      await expect(offline().Membership.get({ groupId: 'g', userId: '' })).rejects.toThrow(
+      await expect(offline.Membership.get({ groupId: 'g', userId: '' })).rejects.toThrow(
         'NEXT_MEMBERSHIP: key attribute "userId" is missing or empty',
       );
-      await expect(offline().Membership.get({ groupId: 'g' } as never)).rejects.toThrow('"userId"');
+      await expect(offline.Membership.get({ groupId: 'g' } as never)).rejects.toThrow('"userId"');
     });
 
     it('stops a create, whether the table key or an index needs it', async () => {
       await expect(
-        offline().Membership.create({ userId: 'u', role: 'owner' } as never),
+        offline.Membership.create({ userId: 'u', role: 'owner' } as never),
       ).rejects.toThrow('"groupId"');
-      await expect(offline().Valuation.create({ ...valuation, archivedAt: '' })).rejects.toThrow(
+      await expect(offline.Valuation.create({ ...valuation, archivedAt: '' })).rejects.toThrow(
         '"archivedAt"',
       );
     });
@@ -176,7 +157,7 @@ describe('create and get', () => {
       },
       { step: 'initialize' },
     );
-    const spied = createDynamoClient({ tableName, entities, client, getActor });
+    const spied = makeDb(client);
     await spied.Membership.get({ groupId: 'g1', userId: 'u1' });
     await spied.Membership.get({ groupId: 'g1', userId: 'u1' }, { consistent: true });
     expect(reads).toEqual([undefined, true]);
