@@ -2,7 +2,6 @@ export {
   createDynamoClient,
   type CreateDynamoClientOptions,
   type DynamoClient,
-  type Entities,
   type EntityOperations,
 } from './client.js';
 export type { Where } from './condition.js';
@@ -12,6 +11,7 @@ export {
   type AttributeType,
   type AuditFields,
   defineEntity,
+  type Entities,
   type EntityConfig,
   type EntityDefinition,
   type IndexName,

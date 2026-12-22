@@ -208,6 +208,9 @@ export interface EntityDefinition<
   readonly __counter?: TCounter;
 }
 
+/** Entities by the names a client gives them. */
+export type Entities = Record<string, EntityDefinition>;
+
 const MANAGED_NAMES = ['type', ...['', ...INDEX_NAMES].flatMap((index) => [`${index}PK`, `${index}SK`])];
 
 const validate = (type: string, { attributes, key, indexes, audit }: EntityConfig) => {
