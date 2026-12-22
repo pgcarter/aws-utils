@@ -55,10 +55,14 @@ export const fillKey = (entity: EntityDefinition, { PK, SK }: KeyTemplates, valu
 const declaredAttributes = (entity: EntityDefinition, row: Values): Values =>
   Object.fromEntries(Object.entries(row).filter(([name]) => Object.hasOwn(entity.attributes, name)));
 
+/** The attributes that hold the keys of the table (`key`) or an index. */
+export const keyNames = (index: string) =>
+  index === 'key' ? { PK: 'PK', SK: 'SK' } : { PK: `${index}PK`, SK: `${index}SK` };
+
 /** An index's keys, under the attribute names they're stored as. */
 const storedIndexKeys = (index: string, { PK, SK }: { PK: string; SK: string }) => ({
-  [`${index}PK`]: PK,
-  [`${index}SK`]: SK,
+  [keyNames(index).PK]: PK,
+  [keyNames(index).SK]: SK,
 });
 
 /** Every index's keys, leaving out a sparse index the item has too few attributes for. */

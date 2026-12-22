@@ -111,6 +111,31 @@ describe('page', () => {
     expect(items.map(({ seq }) => seq)).toEqual(['03', '04']);
   });
 
+  it('ends with an empty page if the last item is on the final bound of the range', async () => {
+    const read = (seq: string, options: { limit: number; after?: string; newestFirst?: boolean }) =>
+      db.Event.upTo.page({ streamId: 'g1', seq }, options);
+    const { next } = await read('07', { limit: 5 });
+    expect(await read('05', { limit: 2, after: next })).toEqual({ items: [], next: undefined });
+
+    // Newest first, the range ends at its lower bound, which is 03 here.
+    const down = { newestFirst: true, limit: 5 };
+    const later = await db.Event.inStream.page({ streamId: 'g1' }, down);
+    const [query, order, ...key] = JSON.parse(Buffer.from(later.next!, 'base64url').toString());
+    expect([query, order, key]).toEqual(['NEXT_EVENT.inStream', true, ['NEXT_EVENTS#g1', 'EVENT#03']]);
+    const after = Buffer.from(JSON.stringify(['NEXT_EVENT.from', true, ...key])).toString('base64url');
+    expect(await db.Event.from.page({ streamId: 'g1', seq: '03' }, { ...down, after })).toEqual({
+      items: [],
+      next: undefined,
+    });
+  });
+
+  it('continues an index range whose final sort key is shared', async () => {
+    const pages = await walk((after) =>
+      db.Event.onDayUpToKind.page({ day: 'g-mon', kind: 'a' }, { limit: 2, after }),
+    );
+    expect(pages.flat().toSorted()).toEqual(['01', '02', '03', '04', '05']);
+  });
+
   it.each([0, 1.5, undefined])('refuses %s as a limit, before sending it', async (limit) => {
     await expect(
       offline.Event.inStream.page({ streamId: 'g' }, { limit } as never),
