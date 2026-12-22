@@ -78,8 +78,8 @@ export const buildCondition = (
 
 /**
  * Whether a write was rejected by its condition: a `create` of an item that
- * exists, an `update` or `strict` delete of one that doesn't, or any write to an
- * item of another entity type.
+ * exists, an `update` of one that doesn't, or any write to an item of another
+ * entity type.
  */
 export const isConditionFailure = (error: unknown): error is ConditionalCheckFailedException =>
   error instanceof Error && error.name === 'ConditionalCheckFailedException';

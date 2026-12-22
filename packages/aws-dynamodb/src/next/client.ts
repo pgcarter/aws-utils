@@ -77,17 +77,11 @@ export interface EntityOperations<D extends EntityDefinition, Actor extends obje
       options: Changes<D> & Conditional<D, Actor>,
     ): Promise<StoredRow<D, Actor> | undefined>;
   };
-  /**
-   * Deletes an item and returns it, or `undefined` if there wasn't one. With
-   * `strict` a missing item is an error, even with `where`.
-   */
-  delete: {
-    (key: Key<D>, options: { strict: true } & Unconditional): Promise<StoredRow<D, Actor>>;
-    (
-      key: Key<D>,
-      options?: { strict?: boolean } & Conditional<D, Actor>,
-    ): Promise<StoredRow<D, Actor> | undefined>;
-  };
+  /** Deletes an item and returns it, or resolves to `undefined` if there wasn't one. */
+  delete: (
+    key: Key<D>,
+    options?: Conditional<D, Actor>,
+  ) => Promise<StoredRow<D, Actor> | undefined>;
   get: (
     key: Key<D>,
     options?: { consistent?: boolean },
@@ -354,10 +348,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
       assertNotSetAndAdded(entity, patch, options.add);
       return merge(entity, { key, attributes: patch, canCreate: false }, options);
     },
-    delete: async (
-      key: Values,
-      { strict = false, where }: { strict?: boolean; where?: AnyWhere } = {},
-    ) => {
+    delete: async (key: Values, { where }: { where?: AnyWhere } = {}) => {
       const command = new DeleteCommand({
         TableName: tableName,
         Key: fillKey(entity, entity.key, key),
@@ -365,7 +356,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
         ReturnValues: 'ALL_OLD',
         ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       });
-      return unlessExpectedFailure(entity, { where, canBeMissing: !strict }, async () => {
+      return unlessExpectedFailure(entity, { where, canBeMissing: true }, async () => {
         const { Attributes } = await retryConflicts(() => doc.send(command));
         return Attributes;
       });
