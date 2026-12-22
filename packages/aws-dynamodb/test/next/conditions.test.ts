@@ -129,15 +129,6 @@ describe('where', () => {
     expect(await db.SignIn.get(key)).toBeUndefined();
   });
 
-  it('with strict, a delete still rejects a missing item but not a failed condition', async () => {
-    const created = await db.SignIn.create({ userId: 'c10', total: 1 });
-    const options = { strict: true, where: { equals: { total: 2 } } } as const;
-    expect(await db.SignIn.delete(created, options)).toBeUndefined();
-    await expect(db.SignIn.delete({ userId: 'c10-missing' }, options)).rejects.toMatchObject({
-      name: 'ConditionalCheckFailedException',
-    });
-  });
-
   it('refuses an undefined value before sending it, rather than skip the condition', async () => {
     const version = undefined as unknown as number;
     await expect(
@@ -265,7 +256,6 @@ describe('isConditionFailure', () => {
     const missing = { userId: 'f1-missing' };
     expect(isConditionFailure(await failureOf(db.SignIn.create(created)))).toBe(true);
     expect(isConditionFailure(await failureOf(db.SignIn.update(missing, { total: 1 })))).toBe(true);
-    expect(isConditionFailure(await failureOf(db.SignIn.delete(missing, { strict: true })))).toBe(true);
     expect(isConditionFailure(await failureOf(offline.SignIn.create(created)))).toBe(false);
     expect(isConditionFailure(undefined)).toBe(false);
   });
@@ -327,8 +317,6 @@ async function _conditionsAndCountersAreStrictlyTyped(client: DynamoClient<typeo
   void (await client.SignIn.update(key, {}, { where })).total;
   // @ts-expect-error - may be undefined with a condition
   void (await client.SignIn.upsert(row, { where })).total;
-  // @ts-expect-error - may be undefined with a condition, even if strict
-  void (await client.SignIn.delete(key, { strict: true, where })).total;
 
   // @ts-expect-error - not an attribute
   void client.SignIn.update(key, {}, { where: { absent: 'nope' } });

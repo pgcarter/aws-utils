@@ -214,12 +214,10 @@ describe('delete', () => {
     expect(await db.Membership.get(key)).toBeUndefined();
   });
 
-  it('resolves to undefined for a missing item, or rejects when strict', async () => {
-    const missing = { groupId: 'w31', userId: 'nobody' };
-    expect(await db.Membership.delete(missing)).toBeUndefined();
-    await expect(db.Membership.delete(missing, { strict: true })).rejects.toMatchObject({
-      name: 'ConditionalCheckFailedException',
-    });
+  it('resolves to undefined for a missing item, so it can be repeated', async () => {
+    const created = await db.Membership.create({ ...key, groupId: 'w31', role: 'member' });
+    expect(await db.Membership.delete(created)).toEqual(created);
+    expect(await db.Membership.delete(created)).toBeUndefined();
   });
 });
 
@@ -234,7 +232,6 @@ describe('an item of another entity type at the same key', () => {
       () => db.Lookalike.update(key, { note: 'x' }),
       () => db.Lookalike.update(key, { note: 'x' }, { where }),
       () => db.Lookalike.delete(key),
-      () => db.Lookalike.delete(key, { strict: true }),
       () => db.Lookalike.delete(key, { where }),
     ];
     for (const write of writes) {
@@ -267,9 +264,7 @@ async function _writesAreStrictlyTyped(client: DynamoClient<typeof entities, Act
   // @ts-expect-error - only optional attributes can be removed
   void client.Membership.update(key, {}, { remove: ['role'] });
 
-  const role: 'owner' | 'member' = (await client.Membership.delete(key, { strict: true })).role;
-  // @ts-expect-error - may be undefined unless strict
+  // @ts-expect-error - may be undefined
   void (await client.Membership.delete(key)).role;
-  void role;
 }
 void _writesAreStrictlyTyped;
