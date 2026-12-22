@@ -1,43 +1,41 @@
 import type { _Record } from '@aws-sdk/client-dynamodb-streams';
-import type {
-  AnyEntityDefinition,
-  EntityKey,
-  ResolvedEntity,
-} from '@bm8/aws-dynamodb';
+import type { Entities, EntityDefinition, StoredRow } from '@bm8/aws-dynamodb/next';
 
 export type DynamoDBRecord = _Record;
 
 export type StreamEvent = 'INSERT' | 'MODIFY' | 'REMOVE';
 
-export type EntityMap = Record<string, AnyEntityDefinition>;
+/** The same entities given to `createDynamoClient`. */
+export type EntityMap = Entities;
 
 export interface RecordMeta {
-  key: EntityKey;
+  /** The item's table key, as stored. */
+  key: { PK: string; SK: string };
   eventID: string;
   sequenceNumber: string;
   approximateCreationDateTime?: Date;
 }
 
 export interface InsertArg<
-  D extends AnyEntityDefinition,
+  D extends EntityDefinition,
   Actor extends object = object,
 > extends RecordMeta {
-  entity: ResolvedEntity<D, Actor>;
+  entity: StoredRow<D, Actor>;
 }
 
 export interface ModifyArg<
-  D extends AnyEntityDefinition,
+  D extends EntityDefinition,
   Actor extends object = object,
 > extends RecordMeta {
-  oldEntity: ResolvedEntity<D, Actor>;
-  newEntity: ResolvedEntity<D, Actor>;
+  oldEntity: StoredRow<D, Actor>;
+  newEntity: StoredRow<D, Actor>;
 }
 
 export interface RemoveArg<
-  D extends AnyEntityDefinition,
+  D extends EntityDefinition,
   Actor extends object = object,
 > extends RecordMeta {
-  entity: ResolvedEntity<D, Actor>;
+  entity: StoredRow<D, Actor>;
 }
 
 export type HandlerArg<

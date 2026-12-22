@@ -258,6 +258,25 @@ describe('createStreamProcessor', () => {
     await processor.process([removeRecord()]);
   });
 
+  it('fills in key attributes that older images only have in their keys', async () => {
+    const userIds: string[] = [];
+    const processor = createStreamProcessor<typeof entities, Actor>({ entities })
+      .on(['INSERT', 'REMOVE'], 'user', ({ entity }) => {
+        userIds.push(entity.userId);
+      })
+      .on('MODIFY', 'user', ({ oldEntity, newEntity }) => {
+        userIds.push(oldEntity.userId, newEntity.userId);
+      });
+
+    await processor.process([
+      insertRecord({ pk: 'USER#1' }),
+      modifyRecord({ pk: 'USER#2' }),
+      removeRecord({ pk: 'USER#3' }),
+    ]);
+
+    expect(userIds).toEqual(['1', '2', '2', '3']);
+  });
+
   describe('error path hardening', () => {
     it('throws on a record whose type is not in the entities map', async () => {
       const processor = createStreamProcessor<typeof entities, Actor>({ entities }).on(
@@ -459,23 +478,27 @@ describe('createStreamProcessor', () => {
   });
 });
 
-// Type-only guard: handlers get typed old and new images for template-form entities.
+// Type-only guard: handlers get typed old and new images as stored rows.
 function _handlerImagesAreTyped() {
   createStreamProcessor<typeof entities, Actor>({ entities })
     .on('MODIFY', 'user', ({ oldEntity, newEntity }) => {
-      const pk: `USER#${string}` = newEntity.PK;
+      const userId: string = newEntity.userId;
       const name: string = oldEntity.name;
+      const nickname: string | undefined = oldEntity.nickname;
+      // @ts-expect-error - an optional attribute may be missing
+      const present: string = oldEntity.nickname;
+      const type: 'USER' = newEntity.type;
       const by: Actor = newEntity.modifiedBy;
       // @ts-expect-error - the user entity has no `value` attribute
       void newEntity.value;
-      void [pk, name, by];
+      void [userId, name, nickname, present, type, by];
     })
     .on('INSERT', 'cache', ({ entity }) => {
-      const sk: `CACHE#${string}` = entity.SK;
+      const cacheKey: string = entity.key;
       const value: string = entity.value;
       // @ts-expect-error - the cache entity has audit fields off
       void entity.createdBy;
-      void [sk, value];
+      void [cacheKey, value];
     });
 }
 void _handlerImagesAreTyped;

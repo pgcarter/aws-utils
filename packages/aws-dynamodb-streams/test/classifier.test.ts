@@ -3,6 +3,12 @@ import { classifyRecord } from '../src/classifier';
 import { entities, insertRecord, modifyRecord, NOW_ISO, removeRecord } from './fixtures';
 
 describe('classifyRecord', () => {
+  it('keeps a stored attribute that disagrees with the key', () => {
+    const record = insertRecord({ pk: 'USER#42' });
+    record.dynamodb!.NewImage!.userId = { S: 'stored' };
+    expect(classifyRecord(record, entities)).toMatchObject({ entity: { userId: 'stored' } });
+  });
+
   describe('INSERT', () => {
     it('matches a record whose type is in the entities map', () => {
       const record = insertRecord({ pk: 'USER#42', name: 'Alice' });
@@ -15,6 +21,7 @@ describe('classifyRecord', () => {
           PK: 'USER#42',
           SK: 'USER#42',
           type: 'USER',
+          userId: '42',
           name: 'Alice',
           email: 'alice@example.com',
           createdAt: NOW_ISO,
@@ -74,6 +81,7 @@ describe('classifyRecord', () => {
           PK: 'USER#42',
           SK: 'USER#42',
           type: 'USER',
+          userId: '42',
           name: 'Alice',
           email: 'alice@example.com',
           createdAt: NOW_ISO,
@@ -83,6 +91,7 @@ describe('classifyRecord', () => {
           PK: 'USER#42',
           SK: 'USER#42',
           type: 'USER',
+          userId: '42',
           name: 'Alicia',
           email: 'alicia@example.com',
           createdAt: NOW_ISO,
@@ -148,6 +157,7 @@ describe('classifyRecord', () => {
           PK: 'USER#42',
           SK: 'USER#42',
           type: 'USER',
+          userId: '42',
           name: 'Alice',
           email: 'alice@example.com',
           createdAt: NOW_ISO,
