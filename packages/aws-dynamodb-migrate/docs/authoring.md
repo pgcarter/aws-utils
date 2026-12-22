@@ -41,16 +41,40 @@ There is no `down`. Migrations are forward-only.
 
 ## Reaching data: indexed queries only
 
-A migration finds items through indexed `pagedQuery` calls and changes them with per-item `update`s. There is **no `Scan`** and no raw-SDK escape hatch ([ADR-0001](./adr/0001-indexed-queries-only-no-scan.md)) — this keeps migrations targeted and cheap, and avoids the capacity risk of a full-table scan on a large production table.
+A migration finds items through your entities' named queries and changes them with per-item `update`s. There is **no `Scan`** and no raw-SDK escape hatch ([ADR-0001](./adr/0001-indexed-queries-only-no-scan.md)) — this keeps migrations targeted and cheap, and avoids the capacity risk of a full-table scan on a large production table.
 
 ```ts
 export const up = async ({ db }) => {
-  const users = await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS' });
-  for (const user of users) {
-    await db.user.update({ PK: user.PK, SK: user.SK }, { status: 'active' });
-  }
+  let after;
+  do {
+    const { items, next } = await db.user.all.page({}, { limit: 100, after });
+    for (const user of items) {
+      await db.user.update({ userId: user.userId }, { status: 'active' });
+    }
+    after = next;
+  } while (after);
 };
 ```
+
+`all` is a query on the entity's definition. This one lists every user through `GSI1`:
+
+```ts
+import { defineEntity } from '@bm8/aws-dynamodb/next';
+
+export const userEntity = defineEntity('USER', {
+  attributes: {
+    userId: { type: 'string' },
+    status: { type: 'string', optional: true },
+  },
+  key: { PK: 'USER#{userId}', SK: 'PROFILE' },
+  indexes: { GSI1: { PK: 'USERS', SK: '{userId}' } },
+  queries: { all: { index: 'GSI1' } },
+});
+```
+
+Use `.page()` unless you know the partition is small. The plain form, `await db.user.all()`, holds every item in memory and throws if there are more than 10,000, so a migration that works in staging can fail in production.
+
+If an update changes the key of the index you're paging through, the item moves within it and can turn up again on a later page. That's another reason to make `up` idempotent.
 
 ### No enumerating index ⇒ unreachable, by design
 
@@ -66,18 +90,22 @@ The framework cannot enforce this; it's a discipline you encode in the migration
 
 ```ts
 export const up = async ({ db }) => {
-  const users = await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS' });
-  for (const user of users) {
-    if (user.status !== undefined) continue; // already migrated → skip
-    await db.user.update({ PK: user.PK, SK: user.SK }, { status: 'active' });
-  }
+  let after;
+  do {
+    const { items, next } = await db.user.all.page({}, { limit: 100, after });
+    for (const user of items) {
+      if (user.status !== undefined) continue; // already migrated → skip
+      await db.user.update({ userId: user.userId }, { status: 'active' });
+    }
+    after = next;
+  } while (after);
 };
 ```
 
 Common idempotency strategies:
 
 - **Gate on the target state.** Skip items that already have the new attribute / new encoding (as above).
-- **Conditional writes.** Write with a condition that only succeeds if the change hasn't been applied yet.
+- **Conditional writes.** Write with a condition that only succeeds if the change hasn't been applied yet, such as `{ where: { absent: 'status' } }`. If it fails, `update` changes nothing and resolves to `undefined`.
 - **Derive deterministically.** Make the transformation a pure function of the existing item, so re-running produces the identical result.
 
 If a retried migration would double-count, corrupt, or duplicate when it re-processes an already-migrated item, the migration is **not** idempotent and must be rewritten before it's safe to retry.
@@ -92,7 +120,7 @@ Checksums are only comparable within one runtime mode: the CLI under `tsx` hashe
 
 - [ ] Filename is `<timestamp>__<description>.ts` with a UTC `YYYYMMDDThhmmss` prefix (generated via `new`).
 - [ ] Exports a **named** `const up = async ({ db }) => { ... }`.
-- [ ] Finds items via indexed `pagedQuery`; changes them via per-item `update` — no `Scan`.
+- [ ] Finds items via named queries, with `.page()` for a large partition; changes them via per-item `update` — no `Scan`.
 - [ ] `up` is **idempotent**: re-running over already-migrated items is a no-op.
 - [ ] No `down` / rollback.
 - [ ] Once applied, the file is never edited.

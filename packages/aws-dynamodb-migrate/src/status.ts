@@ -4,11 +4,10 @@ import { discoverMigrations } from './discovery.js';
 import {
   createLedgerClient,
   DEFAULT_ACTOR,
-  LEDGER_PK,
   type LedgerActor,
   readLedger,
 } from './ledger.js';
-import { createLockClient, LOCK_SK } from './lock.js';
+import { createLockClient } from './lock.js';
 
 /** Where a migration stands relative to the ledger. */
 export type MigrationState = 'applied' | 'pending' | 'failed';
@@ -71,7 +70,7 @@ export const status = async (options: StatusOptions): Promise<StatusReport> => {
   const discovered = discoverMigrations(await readdir(migrationsDir));
   const ledgerRows = await readLedger(ledger);
 
-  const rowById = new Map(ledgerRows.map((row) => [row.SK, row]));
+  const rowById = new Map(ledgerRows.map((row) => [row.migrationId, row]));
   const nameById = new Map(discovered.map((m) => [m.id, m.name]));
 
   // Union of disk and ledger ids: a migration removed from disk after it ran is
@@ -87,7 +86,7 @@ export const status = async (options: StatusOptions): Promise<StatusReport> => {
       return row?.error ? { id, name, state, error: row.error } : { id, name, state };
     });
 
-  const lockRow = await lockClient.lock.get({ PK: LEDGER_PK, SK: LOCK_SK });
+  const lockRow = await lockClient.lock.get({});
   const lock: LockStatus = lockRow
     ? { held: true, actor: lockRow.actor, acquiredAt: lockRow.acquiredAt }
     : { held: false };

@@ -79,14 +79,18 @@ export const scaffoldMigration = (
 // items that may already be half-transformed, so re-processing an item must be a
 // safe no-op — guard every write on whether it has already been applied.
 //
-// Reach data only through indexed \`pagedQuery\` calls and change it with per-item
+// Reach data only through your entities' named queries and change it with per-item
 // \`update\`s — never a \`Scan\`.
 export const up = async ({ db }) => {
-  // const items = await db.<entity>.pagedQuery({ index: 'GSI1', pk: '<partition>' });
-  // for (const item of items) {
-  //   if (/* already migrated? */ false) continue;
-  //   await db.<entity>.update({ PK: item.PK, SK: item.SK }, { /* ...changes */ });
-  // }
+  // let after;
+  // do {
+  //   const { items, next } = await db.<entity>.<query>.page({}, { limit: 100, after });
+  //   for (const item of items) {
+  //     if (/* already migrated? */ false) continue;
+  //     await db.<entity>.update({ /* key attributes */ }, { /* ...changes */ });
+  //   }
+  //   after = next;
+  // } while (after);
 };
 `;
 

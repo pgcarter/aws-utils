@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   computePending,
   discoverMigrations,
@@ -18,7 +18,6 @@ import {
 import {
   createLedgerClient,
   DEFAULT_ACTOR,
-  LEDGER_PK,
   type LedgerActor,
   readLedger,
 } from './ledger.js';
@@ -27,7 +26,7 @@ import { noopLogger, type MigrationLogger } from './logger.js';
 
 /**
  * The context a migration's `up` receives: the user's typed `@bm8/aws-dynamodb`
- * client, forwarded unchanged. A migration reads via indexed `pagedQuery` and
+ * client, forwarded unchanged. A migration reads via named queries and
  * writes via per-item `update`s — never a `Scan`.
  */
 export interface MigrationContext<TClient> {
@@ -168,9 +167,7 @@ export const runMigrations = async <TClient>(
   // Take the lock before doing anything else, so two concurrent runs cannot
   // double-apply. If another run holds it, acquireLock throws MigrationLockedError
   // here — before the try below — so we never release a lock we did not take.
-  // One raw client shared by the lock row's put and its conditional release.
-  const rawClient = dynamoClient ?? new DynamoDBClient({});
-  const lock = createLockClient(tableName, rawClient, actor);
+  const lock = createLockClient(tableName, dynamoClient, actor);
   const runId = await acquireLock(lock, actor.id, new Date().toISOString());
 
   // Released on every exit — clean run, failed migration, or out-of-order reject.
@@ -181,7 +178,7 @@ export const runMigrations = async <TClient>(
     // The run already failed: its typed error (which migration, why) is what the
     // caller needs. A release failure must never replace it — log it instead.
     try {
-      await releaseLock(rawClient, tableName, runId, logger);
+      await releaseLock(lock, runId, logger);
     } catch (releaseError) {
       const reason = releaseError instanceof Error ? releaseError.message : String(releaseError);
       logger.warn(
@@ -195,7 +192,7 @@ export const runMigrations = async <TClient>(
   // Clean run: a release failure is the only problem, so surface it — typed and
   // pointing at the fix — since a left-behind lock will block the next run.
   try {
-    await releaseLock(rawClient, tableName, runId, logger);
+    await releaseLock(lock, runId, logger);
   } catch (releaseError) {
     throw new LockReleaseError(releaseError);
   }
@@ -233,20 +230,20 @@ const applyPending = async <TClient>({
   // the oldest offender, consistent with how out-of-order picks the oldest.
   const failedRows = ledgerRows
     .filter((row) => row.status === 'failed')
-    .sort((a, b) => (a.SK < b.SK ? -1 : a.SK > b.SK ? 1 : 0));
+    .sort((a, b) => (a.migrationId < b.migrationId ? -1 : a.migrationId > b.migrationId ? 1 : 0));
   if (failedRows.length > 0) {
     const blocking = failedRows[0]!;
     throw new MigrationFailedError(
-      { id: blocking.SK, name: blocking.name },
+      { id: blocking.migrationId, name: blocking.name },
       blocking.error ?? 'a prior run left this migration in a failed state',
       [],
     );
   }
 
   const appliedRows = ledgerRows.filter((row) => row.status === 'applied');
-  const appliedIds = new Set(appliedRows.map((row) => row.SK));
+  const appliedIds = new Set(appliedRows.map((row) => row.migrationId));
   // id → checksum recorded when the migration was applied, for re-verification.
-  const recordedChecksums = new Map(appliedRows.map((row) => [row.SK, row.checksum]));
+  const recordedChecksums = new Map(appliedRows.map((row) => [row.migrationId, row.checksum]));
 
   const pending = computePending(discovered, appliedIds);
   const skippedMigrations = discovered.filter((m: DiscoveredMigration) => appliedIds.has(m.id));
@@ -301,9 +298,8 @@ const applyPending = async <TClient>({
     } catch (cause) {
       // No transactions: `up` may have left partial writes. Record a `failed`
       // row (which blocks every later run) and halt — do not run anything after.
-      await ledger.ledger.put({
-        PK: LEDGER_PK,
-        SK: migration.id,
+      await ledger.ledger.create({
+        migrationId: migration.id,
         name: migration.name,
         checksum,
         status: 'failed',
@@ -312,9 +308,8 @@ const applyPending = async <TClient>({
       throw new MigrationFailedError(migration, cause, [...applied]);
     }
 
-    await ledger.ledger.put({
-      PK: LEDGER_PK,
-      SK: migration.id,
+    await ledger.ledger.create({
+      migrationId: migration.id,
       name: migration.name,
       checksum,
       status: 'applied',

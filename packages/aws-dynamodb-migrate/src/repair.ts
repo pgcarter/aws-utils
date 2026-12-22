@@ -1,5 +1,5 @@
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { createLedgerClient, DEFAULT_ACTOR, LEDGER_PK, type LedgerActor } from './ledger.js';
+import { createLedgerClient, DEFAULT_ACTOR, type LedgerActor } from './ledger.js';
 
 /**
  * How to repair a `failed` migration. Both are human-initiated — the tool never
@@ -35,7 +35,7 @@ export const repair = async (options: RepairOptions): Promise<void> => {
   const { tableName, dynamoClient, id, mode, actor = DEFAULT_ACTOR } = options;
   const ledger = createLedgerClient(tableName, dynamoClient, actor);
 
-  const row = await ledger.ledger.get({ PK: LEDGER_PK, SK: id });
+  const row = await ledger.ledger.get({ migrationId: id });
   if (!row) {
     throw new Error(`Cannot repair migration ${id}: no ledger row found.`);
   }
@@ -46,8 +46,8 @@ export const repair = async (options: RepairOptions): Promise<void> => {
   }
 
   if (mode === 'retry') {
-    await ledger.ledger.delete({ PK: LEDGER_PK, SK: id });
+    await ledger.ledger.delete({ migrationId: id });
   } else {
-    await ledger.ledger.update({ PK: LEDGER_PK, SK: id }, { status: 'applied' }, ['error']);
+    await ledger.ledger.update({ migrationId: id }, { status: 'applied' }, { remove: ['error'] });
   }
 };
