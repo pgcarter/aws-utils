@@ -1,27 +1,6 @@
 import type { Attributes, KeyTemplates, QueryConfig } from './definition.js';
-import { PLACEHOLDER, placeholders } from './requests.js';
-
-/** A piece of a template: literal text, or an attribute's value. */
-type Part =
-  | { text: string }
-  /** `oneOf` lists the possible values. Otherwise it's any text made of `chars`, or of anything. */
-  | { name: string; oneOf?: readonly string[]; chars?: string };
-
-const NUMBER_CHARS = '0123456789.-+e';
-
-const placeholder = (name: string, attributes: Attributes): Part => {
-  const type = Object.hasOwn(attributes, name) ? attributes[name]!.type : undefined;
-  if (type === 'number') return { name, chars: NUMBER_CHARS };
-  if (type === 'boolean') return { name, oneOf: ['true', 'false'] };
-  if (typeof type === 'object' && 'oneOf' in type) return { name, oneOf: type.oneOf.map(String) };
-  return { name };
-};
-
-const parse = (template: string, attributes: Attributes): Part[] =>
-  template
-    .split(PLACEHOLDER)
-    .map((piece, i) => (i % 2 === 0 ? { text: piece } : placeholder(piece, attributes)))
-    .filter((part) => !('text' in part && part.text === ''));
+import { placeholders } from './requests.js';
+import { type Part, parseTemplate } from './templateParts.js';
 
 /** A character an unfinished pattern can continue with (`undefined` is any), and what's then left. */
 type Step = readonly [chars: string | undefined, rest: Pattern];
@@ -122,7 +101,7 @@ export const canMatchSortKey = (
   attributes: Attributes,
 ): boolean => {
   const conditions = between ?? [begins ?? equals ?? ''];
-  const templates = [SK, ...conditions].map((template) => parse(template, attributes));
+  const templates = [SK, ...conditions].map((template) => parseTemplate(template, attributes));
   // An attribute in the partition's template has one value, so templates that start the same way with
   // those stay the same. Any other may differ: `{date}` in a condition is rarely the stored date.
   const fixed = placeholders({ PK, SK: '' });

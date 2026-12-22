@@ -21,6 +21,10 @@ const oldEntities = {
     keys: { PK: 'OLD_PORTFOLIO#{_portfolioId}', SK: 'YEAR#{_year:number}#{_final}' },
     audit: false,
   }),
+  reading: current.defineEntity<{ value: number }>()('OLD_READING', {
+    keys: { PK: 'OLD_READINGS', SK: '{_year:number}-{_sensorId}/{_a}/{_b}/{_count:number}' },
+    audit: false,
+  }),
   account: current.defineEntity<{ provider?: string; note?: string }>()('OLD_ACCOUNT', {
     keys: { PK: 'OLD_USER#{_userId}', SK: 'ACCOUNT#{_provider}#{_accountId}' },
     audit: false,
@@ -54,6 +58,19 @@ const entities = {
       total: { type: 'number' },
     },
     key: { PK: 'OLD_PORTFOLIO#{portfolioId}', SK: 'YEAR#{year}#{final}' },
+    audit: false,
+  }),
+  Reading: defineEntity('OLD_READING', {
+    attributes: {
+      year: { type: 'number' },
+      sensorId: string,
+      a: string,
+      b: string,
+      count: { type: 'number' },
+      value: { type: 'number' },
+    },
+    key: { PK: 'OLD_READINGS', SK: '{year}-{sensorId}/{a}/{b}/{count}' },
+    queries: { all: { index: 'key' } },
     audit: false,
   }),
   Account: defineEntity('OLD_ACCOUNT', {
@@ -153,12 +170,33 @@ describe('an item stored without its key attributes', () => {
   });
 });
 
+describe('a key with awkward text', () => {
+  const PK = 'OLD_READINGS';
+
+  it('is split where a number has to end', async () => {
+    await old.reading.put({ PK, SK: '2026-550e8400-e29b/x/y/-3', value: 1 });
+    const key = { year: 2026, sensorId: '550e8400-e29b', a: 'x', b: 'y', count: -3 };
+    expect(await db.Reading.get(key)).toMatchObject(key);
+  });
+
+  it('is read quickly, even if it is all separators and fits no split', async () => {
+    const SK = `2026-${'/'.repeat(1000)}x` as never;
+    await old.reading.put({ PK, SK, value: 2 });
+    const start = performance.now();
+    const rows = await db.Reading.all();
+    expect(performance.now() - start).toBeLessThan(200);
+    const row = rows.find(({ value }) => value === 2);
+    expect(row).toEqual({ PK, SK, type: 'OLD_READING', value: 2 });
+  });
+});
+
 describe('a stored attribute', () => {
   it('wins over the key', async () => {
     const key = { PK: 'OLD_USER#a1', SK: 'ACCOUNT#google#123' } as const;
     await old.account.put({ ...key, provider: 'other' });
     const row = await db.Account.get({ userId: 'a1', provider: 'google', accountId: '123' });
-    expect(row).toMatchObject({ userId: 'a1', provider: 'other' });
+    // The rest still come from the key.
+    expect(row).toMatchObject({ userId: 'a1', provider: 'other', accountId: '123' });
   });
 });
 
