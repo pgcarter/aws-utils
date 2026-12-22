@@ -1,9 +1,9 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import type { AnyWhere } from './condition.js';
-import type { EntityDefinition } from './definition.js';
+import type { Entities, EntityDefinition } from './definition.js';
 import { isWriteConditionFailure, retryConflicts } from './failures.js';
 import {
+  type ConditionOptions,
   createWrite,
   deleteParams,
   fillKey,
@@ -53,8 +53,6 @@ export interface EntityOperations<D extends EntityDefinition, Actor extends obje
   ) => Promise<StoredRow<D, Actor> | undefined>;
 }
 
-export type Entities = Record<string, EntityDefinition>;
-
 export type DynamoClient<E extends Entities, Actor extends object> = {
   [K in keyof E]: EntityOperations<E[K], Actor>;
 } & {
@@ -85,7 +83,7 @@ export interface CreateDynamoClientOptions<E extends Entities, Actor extends obj
  */
 const unlessExpectedFailure = async <T>(
   entity: EntityDefinition,
-  { where, canBeMissing }: { where?: AnyWhere; canBeMissing: boolean },
+  { where, canBeMissing }: ConditionOptions & { canBeMissing: boolean },
   write: () => Promise<T>,
 ): Promise<T | undefined> => {
   try {
@@ -137,7 +135,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
       sendMerge(entity, upsertWrite(entity, row, options), options),
     update: async (key: Values, patch: Values, options?: WriteOptions) =>
       sendMerge(entity, updateWrite(entity, key, patch, options), options),
-    delete: async (key: Values, options: { where?: AnyWhere } = {}) => {
+    delete: async (key: Values, options: ConditionOptions = {}) => {
       const command = new DeleteCommand({
         TableName: tableName,
         ...deleteParams(entity, key, options),

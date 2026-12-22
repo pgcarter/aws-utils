@@ -4,11 +4,14 @@ import type { EntityDefinition, KeyTemplates } from './definition.js';
 
 export type Values = Record<string, unknown>;
 
+export interface ConditionOptions {
+  where?: AnyWhere;
+}
+
 /** What callers can ask of a write besides the attributes to set. */
-export interface WriteOptions {
+export interface WriteOptions extends ConditionOptions {
   add?: Values;
   remove?: readonly string[];
-  where?: AnyWhere;
 }
 
 /** One item's write, with every stored attribute worked out. */
@@ -210,7 +213,7 @@ export const updateParams = (
 export const deleteParams = (
   entity: EntityDefinition,
   key: Values,
-  { where }: { where?: AnyWhere } = {},
+  { where }: ConditionOptions = {},
 ) => ({
   Key: fillKey(entity, entity.key, key),
   ...buildCondition(entity.type, { where, canBeMissing: true }),
@@ -220,7 +223,7 @@ export const deleteParams = (
 export const checkParams = (
   entity: EntityDefinition,
   key: Values,
-  { where }: { where?: AnyWhere } = {},
+  { where }: ConditionOptions = {},
 ) => ({
   Key: fillKey(entity, entity.key, key),
   ...buildCondition(entity.type, { where }),
