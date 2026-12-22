@@ -22,7 +22,7 @@ The decisions within that:
 - **A failed `where` is a result, not an exception.** A conditional write resolves to `undefined`. In a transaction it rejects, as the other writes didn't happen either.
 - **Every write checks the entity type.** `create` needs no item to exist; the others refuse an item of another type at the same key.
 - **`create` uses UpdateItem.** It returns the stored item, as every other write does, so they share one path. Roles need `dynamodb:UpdateItem` where `put` needed `PutItem`.
-- **`syncMetadata` queries before it writes.** With `prune: false` it has to know what it would remove before it changes anything. It then puts every item and deletes the stale ones, as before.
+- **`syncMetadata` queries before it writes.** With `prune: false` it has to know what it would remove before it changes anything. It then puts every item and deletes the stale ones, as before. It also rejects an entity in the `DB_MIGRATE` partition, which belongs to the migrate package.
 
 The spec is [pgcarter/agent-cc#15](https://github.com/pgcarter/agent-cc/issues/15).
 
@@ -30,6 +30,7 @@ The spec is [pgcarter/agent-cc#15](https://github.com/pgcarter/agent-cc/issues/1
 
 - Breaking for every definition and call, but not for stored items. The old form was removed rather than kept alongside, as in ADR-0001.
 - `@bm8/aws-dynamodb-streams` and `@bm8/aws-dynamodb-migrate` take the new definitions in the same release.
+- A template has to rebuild an entity's stored keys exactly. An app that stored a formatted value, such as a lowercased email, needs an attribute for it, or the client looks for the wrong key.
 - Keys can't be malformed by a caller, but attribute values still aren't validated at runtime.
 - There's no filter by entity type, so entities that share a partition need sort keys with different prefixes.
 - Where an attribute was filled in from the key, `where` can't see it until the item is written back.

@@ -124,7 +124,7 @@ await db.Order.delete(key);
 
 ### Index keys follow their attributes
 
-When a write changes an attribute an index uses, the client rewrites that index's keys. It doesn't read the item first, so the write (or its key) must include every attribute in that index's templates, or it throws before sending anything. Removing an optional attribute takes the item out of any sparse index that uses it.
+When a write changes an attribute an index uses, the client rewrites that index's keys. It doesn't read the item first, so the write must include every other attribute in that index's templates, apart from the item's own key attributes, or it throws before sending anything. Passing a whole row as `key` doesn't count, as its other attributes may be out of date. Removing an optional attribute takes the item out of any sparse index that uses it.
 
 ## Conditions
 
@@ -191,7 +191,7 @@ const more = await db.Order.forCustomer.page({ customerId: 'c1' }, { limit: 50, 
 
 `next` is `undefined` when there's nothing left. Only the last page has fewer than `limit` items, and it can be empty.
 
-`next` is a string that's safe in a URL, so an API can hand it to a browser and accept it back. Pass it with the same parameters and order. One that has been altered, or is from another query, throws an `InvalidAfterError` before anything is sent, which an API can turn into a 400.
+`next` is a string that's safe in a URL, so an API can hand it to a browser and accept it back. Pass it with the same parameters and order. One that is malformed, or is from another query, partition or order, throws an `InvalidAfterError` before anything is sent, which an API can turn into a 400.
 
 > `next` is encoded, **not encrypted**. Anyone who has it can read the last item's keys, so don't send it to someone who shouldn't see what's in them, such as another user's email address.
 
@@ -286,6 +286,16 @@ await db.price.update(key, { close: 99 }, { remove: ['listedDay'] });
 await db.price.history({ kind: 'ETP', symbol: 'VAS' }, { newestFirst: true, limit: 1 });
 ```
 
+### First, check your stored keys
+
+**A key must equal its template filled in with the item's own attributes.** 0.4 only checked a key's shape, so your code may have stored something else in it, such as a lowercased email or a padded number:
+
+```ts
+await db.user.put({ PK: `USER#${email.toLowerCase()}`, SK: 'USER', email }); // 0.4
+```
+
+With `PK: 'USER#{email}'`, the new client would look for `USER#Ann@example.com`, not find `USER#ann@example.com`, and `create` a second item. Give the formatted value its own attribute, such as `emailKey`, and use `USER#{emailKey}`. Older items have it filled in from their key.
+
 ### Definitions
 
 - **Attributes** move from a TypeScript type to `attributes`, and `defineEntity` is called once. Use `opaque` for lists, maps and other types.
@@ -293,7 +303,7 @@ await db.price.history({ kind: 'ETP', symbol: 'VAS' }, { newestFirst: true, limi
 - **`{day:number}`** becomes `{day}`: the attribute's type says it's a number.
 - **An array of templates** becomes a `oneOf` attribute holding the part that varies.
 - **A label**, `{_source}`, becomes a real attribute. New writes store it, and reads fill it in for older items.
-- **A label used only in an index's key** can't be filled in, because reads only look at `PK` and `SK`. Declare it `optional`, and the index `sparse`. Older items stay in the index with the attribute unset; backfill them if you need its value.
+- **A label used only in an index's key** can't be filled in, because reads only look at `PK` and `SK`. Declare it `optional`, and the index `sparse`. Older items stay in the index with the attribute unset. Backfill it, with every other attribute the index uses, before you write any of those: until then such a write throws, and removing the attribute as the error suggests takes the item out of the index.
 - **`sparse: true`** now depends on attributes. An item is in the index if it has every attribute the index uses. If you used to leave out `GSI1PK` and `GSI1SK` by choice, key the index on an optional attribute instead. If they're always written, drop `sparse`.
 
 ### Calls
@@ -306,16 +316,21 @@ await db.price.history({ kind: 'ETP', symbol: 'VAS' }, { newestFirst: true, limi
 | `update({ PK, SK }, patch, ['note'])` | `update(key, patch, { remove: ['note'] })` |
 | `delete({ PK, SK }, { strict: true })` | `delete(key)`, then check for `undefined` |
 | `pagedQuery({ pk, sk, scanIndexForward: false })` | a named query, with `newestFirst: true` |
+| `sk: { lt }`, `lte`, `gt` or `gte` | a query with `between`, which includes both ends |
 
 - **`create` needs `dynamodb:UpdateItem`.** `put` used PutItem. Update your roles before you deploy, and see [Permissions](#permissions) for transactions.
 - **Large results throw.** `pagedQuery` read any number of items. A query now throws past 10,000 unless you raise `max` or set a `limit`; `.page()` reads any amount.
+- **Updating part of an index throws.** 0.4 left index keys to you. Now an `update` or `upsert` that changes an attribute an index uses needs [all of that index's attributes](#index-keys-follow-their-attributes). The compiler can't catch this, so check your updates.
+- **`update` and `upsert` check the entity type.** They refuse an item of another type, or one stored without a `type`. In 0.4, only `delete` did.
+- **`where` only sees stored attributes.** On an older item, it doesn't match one filled in from the key until the item has been written back.
 - **Undeclared attributes aren't written.** Declare everything you store.
 - **Rows no longer have `PK`, `SK` or index keys in their type.** They're still there at runtime.
 
 ### Exports
 
-- `EntityAttrs` and `ResolvedEntity` are replaced by `StoredRow<typeof entity, Actor>`, a row as it's read.
-- `buildUpdateExpression` is no longer exported, nor are the types that described keys and expressions, such as `EntityKey`, `SkCondition` and `KeyTemplate`.
+- `ResolvedEntity` is now `StoredRow<typeof entity, Actor>`, a row as it's read. `EntityAttrs` has no direct replacement: `RowOf` gives the row for a set of `attributes`, without `type` or the audit fields.
+- `AnyEntityDefinition` is now `EntityDefinition`. `IndexTemplates` now describes one index, as `IndexKeyTemplates` did.
+- `buildUpdateExpression`, `QueryParams`, `SkCondition`, `EntityKey`, `KeyTemplate` and the other types for keys and expressions are no longer exported.
 - `syncMetadata` also rejects an entity in the `DB_MIGRATE` partition, and returns what it changed.
 
 ### The streams and migrate packages
@@ -324,7 +339,7 @@ Upgrade all three packages together.
 
 - **Streams:** pass the new definitions to `createStreamProcessor`. In handlers, use `key.PK` instead of `entity.PK`.
 - **Migrate:** existing ledgers and locks work as they are. Its `LedgerAttrs` and `LockAttrs` types no longer include `PK` and `SK`.
-- **Old migration files:** those that call `pagedQuery` or pass `PK` and `SK` no longer compile, and would fail on a new table. Once every table has applied one, delete its file: the ledger still records it. Editing it instead is reported as a checksum mismatch.
+- **Old migration files:** those that call `pagedQuery` or pass `PK` and `SK` no longer work, and would fail on a new table. Once every table has applied one, delete its file: the ledger still records it. Editing it instead is reported as a checksum mismatch.
 
 ## Testing
 

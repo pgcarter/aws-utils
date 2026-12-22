@@ -5,9 +5,9 @@ import {
   paginateQuery,
   PutCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { LIBRARY_VERSION } from './version.js';
 import { DB_METADATA, type Entities, type EntityDefinition, type IndexName } from './definition.js';
 import { keyNames, type Values } from './requests.js';
+import { LIBRARY_VERSION } from './version.js';
 
 /** Where `@bm8/aws-dynamodb-migrate` keeps its ledger and lock. */
 const DB_MIGRATE = 'DB_MIGRATE';

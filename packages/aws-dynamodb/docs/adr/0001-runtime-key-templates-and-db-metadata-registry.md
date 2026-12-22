@@ -1,6 +1,6 @@
 # Runtime key templates are the single source of key patterns, published to a DB_METADATA registry
 
-> **Partly superseded by [ADR-0002](./0002-runtime-attributes-client-built-keys-named-queries.md).** The template grammar and the curried `defineEntity<Attrs>()` are gone, and callers no longer write keys. `syncMetadata` now queries before it writes, takes `prune` and rejects `DB_MIGRATE` as a partition. The registry, its layout and its reserved partition stand.
+> **Partly superseded by [ADR-0002](./0002-runtime-attributes-client-built-keys-named-queries.md).** The template grammar, including arrays of templates, and the curried `defineEntity<Attrs>()` are gone, `keys` is now `key`, and callers no longer write keys. `syncMetadata` now queries before it writes, takes `prune` and rejects `DB_MIGRATE` as a partition. The registry, its layout and its reserved partition stand.
 
 An entity's key patterns are written once, as runtime string templates in its `defineEntity` config (`keys: { PK: 'USER#{userId}', SK: 'PORTFOLIO#{portfolioId}' }`, plus optional `indexes`). The TypeScript key attribute types are inferred from those templates, and `syncMetadata()` writes them into a reserved, self-describing partition, `PK = DB_METADATA`, so a Query in the AWS console shows every entity, its key templates, and which entities share each GSI.
 

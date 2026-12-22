@@ -84,7 +84,7 @@ If the entity you want to migrate has **no GSI partition that enumerates its ite
 
 **Every `up` MUST be idempotent.**
 
-DynamoDB has no transactions, so an `up` is a loop of independent writes. If it throws partway through, the writes it already made are permanent. When you `repair --retry`, the migration re-runs **from the top** — over items that may already be half-transformed. Re-processing an already-migrated item must therefore be a safe **no-op**.
+An `up` doesn't run in a transaction: it's a loop of independent writes. If it throws partway through, the writes it already made are permanent. When you `repair --retry`, the migration re-runs **from the top** — over items that may already be half-transformed. Re-processing an already-migrated item must therefore be a safe **no-op**.
 
 The framework cannot enforce this; it's a discipline you encode in the migration. Guard every write on whether it has already been applied:
 
