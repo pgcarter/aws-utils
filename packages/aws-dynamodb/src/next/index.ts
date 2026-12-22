@@ -1,3 +1,4 @@
+export { InvalidAfterError } from './after.js';
 export {
   createDynamoClient,
   type CreateDynamoClientOptions,
@@ -24,6 +25,6 @@ export {
   type RowOf,
 } from './definition.js';
 export { conditionFailureIndexes, isConditionFailure } from './failures.js';
-export type { EntityQueries, QueryOptions } from './queries.js';
+export type { EntityQueries, Page, PageOptions, QueryOptions } from './queries.js';
 export type { StoredRow } from './rows.js';
 export type { TransactClient, TransactOperation, TransactOperations } from './transact.js';

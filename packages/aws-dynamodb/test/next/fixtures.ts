@@ -107,7 +107,28 @@ export const wideEntity = defineEntity('NEXT_WIDE', {
   audit: false,
 });
 
+export const eventEntity = defineEntity('NEXT_EVENT', {
+  attributes: {
+    streamId: { type: 'string' },
+    seq: { type: 'string' },
+    day: { type: 'string' },
+    kind: { type: 'string' },
+  },
+  key: { PK: 'NEXT_EVENTS#{streamId}', SK: 'EVENT#{seq}' },
+  // Many events share an index sort key.
+  indexes: { GSI1: { PK: 'NEXT_DAY#{day}', SK: 'KIND#{kind}' } },
+  queries: {
+    inStream: { index: 'key', begins: 'EVENT#' },
+    upTo: { index: 'key', between: ['EVENT#', 'EVENT#{seq}'] },
+    exactly: { index: 'key', equals: 'EVENT#{seq}' },
+    onDay: { index: 'GSI1' },
+    onDayOfKind: { index: 'GSI1', begins: 'KIND#{kind}' },
+  },
+  audit: false,
+});
+
 export const entities = {
+  Event: eventEntity,
   Lookalike: lookalikeEntity,
   Membership: membershipEntity,
   Price: priceEntity,
