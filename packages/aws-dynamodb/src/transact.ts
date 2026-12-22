@@ -3,7 +3,7 @@ import {
   TransactWriteCommand,
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
-import type { AuditPayload } from '../updateExpression.js';
+import type { AuditPayload } from './updateExpression.js';
 import type { Entities, EntityDefinition } from './definition.js';
 import { retryConflicts } from './failures.js';
 import {

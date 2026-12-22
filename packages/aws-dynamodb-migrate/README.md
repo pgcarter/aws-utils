@@ -52,7 +52,7 @@ The CLI reads `dynamodb-migrate.config.{ts,js,mjs}` from the working directory (
 
 ```ts
 // dynamodb-migrate.config.ts
-import { createDynamoClient } from '@bm8/aws-dynamodb/next';
+import { createDynamoClient } from '@bm8/aws-dynamodb';
 import { entities } from './src/entities';
 
 export default {

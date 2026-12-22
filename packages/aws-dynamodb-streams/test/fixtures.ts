@@ -1,5 +1,5 @@
 import type { _Record as DynamoDBRecord } from '@aws-sdk/client-dynamodb-streams';
-import { defineEntity } from '@bm8/aws-dynamodb/next';
+import { defineEntity } from '@bm8/aws-dynamodb';
 
 export type Actor = { id: string };
 

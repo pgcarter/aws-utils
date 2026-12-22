@@ -1,8 +1,8 @@
-import { DB_METADATA } from '../syncMetadata.js';
 import { canMatchSortKey } from './sortKeyMatch.js';
 
-// These repeat types in ../index.ts instead of importing them. A type shared by both entry points is
-// built into its own file, which can break `pnpm typecheck` after a build. The old copies go with the old client.
+/** Reserved partition and entity type for the table's own description; see `syncMetadata`. */
+export const DB_METADATA = 'DB_METADATA';
+
 const INDEX_NAMES = ['GSI1', 'GSI2'] as const;
 
 export type IndexName = (typeof INDEX_NAMES)[number];

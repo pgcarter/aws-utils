@@ -1,9 +1,8 @@
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type DynamoClient, InvalidAfterError, type Page } from '../../src/next/index.js';
-import type { Actor } from '../fixtures';
+import { type DynamoClient, InvalidAfterError, type Page } from '../src/index.js';
+import type { Actor, entities } from './fixtures';
 import { makeClient, makeDb, offline } from './client';
-import type { entities } from './fixtures';
 
 let rawClient: DynamoDBClient;
 let db: DynamoClient<typeof entities, Actor>;
@@ -121,8 +120,8 @@ describe('page', () => {
     const down = { newestFirst: true, limit: 5 };
     const later = await db.Event.inStream.page({ streamId: 'g1' }, down);
     const [query, order, ...key] = JSON.parse(Buffer.from(later.next!, 'base64url').toString());
-    expect([query, order, key]).toEqual(['NEXT_EVENT.inStream', true, ['NEXT_EVENTS#g1', 'EVENT#03']]);
-    const after = Buffer.from(JSON.stringify(['NEXT_EVENT.from', true, ...key])).toString('base64url');
+    expect([query, order, key]).toEqual(['EVENT.inStream', true, ['EVENTS#g1', 'EVENT#03']]);
+    const after = Buffer.from(JSON.stringify(['EVENT.from', true, ...key])).toString('base64url');
     expect(await db.Event.from.page({ streamId: 'g1', seq: '03' }, { ...down, after })).toEqual({
       items: [],
       next: undefined,
@@ -139,7 +138,7 @@ describe('page', () => {
   it.each([0, 1.5, undefined])('refuses %s as a limit, before sending it', async (limit) => {
     await expect(
       offline.Event.inStream.page({ streamId: 'g' }, { limit } as never),
-    ).rejects.toThrow(new RangeError(`NEXT_EVENT.inStream: limit must be a positive integer, got ${limit}`));
+    ).rejects.toThrow(new RangeError(`EVENT.inStream: limit must be a positive integer, got ${limit}`));
   });
 });
 
@@ -179,11 +178,11 @@ describe('after', () => {
       encode(null),
       encode({}),
       encode([]),
-      encode(['NEXT_EVENT.inStream', false, 'NEXT_EVENTS#g1']),
-      encode(['NEXT_EVENT.inStream', false, 'NEXT_EVENTS#g1', 5]),
-      encode(['NEXT_EVENT.inStream', false, 'NEXT_EVENTS#g1', 'EVENT#01', 'extra']),
-      encode(['NEXT_EVENT.inStream', false, 'NEXT_EVENTS#g1', 'OTHER#01']),
-      encode(['NEXT_EVENT.inStream', false, 'NEXT_EVENTS#g1', `EVENT#${'x'.repeat(1024)}`]),
+      encode(['EVENT.inStream', false, 'EVENTS#g1']),
+      encode(['EVENT.inStream', false, 'EVENTS#g1', 5]),
+      encode(['EVENT.inStream', false, 'EVENTS#g1', 'EVENT#01', 'extra']),
+      encode(['EVENT.inStream', false, 'EVENTS#g1', 'OTHER#01']),
+      encode(['EVENT.inStream', false, 'EVENTS#g1', `EVENT#${'x'.repeat(1024)}`]),
       [next],
       null,
     ];
@@ -192,7 +191,7 @@ describe('after', () => {
       await expect(read, JSON.stringify(after)).rejects.toMatchObject({
         name: 'InvalidAfterError',
         message:
-          'NEXT_EVENT.inStream: "after" must be the "next" of an earlier page, read with the same parameters and order',
+          'EVENT.inStream: "after" must be the "next" of an earlier page, read with the same parameters and order',
       });
     }
   });

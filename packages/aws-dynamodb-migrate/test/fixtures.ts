@@ -1,5 +1,5 @@
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { createDynamoClient, defineEntity, type DynamoClient } from '@bm8/aws-dynamodb/next';
+import { createDynamoClient, defineEntity, type DynamoClient } from '@bm8/aws-dynamodb';
 
 export type Actor = { id: string };
 

@@ -1,9 +1,9 @@
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DynamoClient } from '../../src/next/index.js';
-import type { Actor } from '../fixtures';
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { DynamoClient } from '../src/index.js';
+import type { Actor, entities } from './fixtures';
 import { makeClient, makeDb, offline } from './client';
-import type { entities } from './fixtures';
 
 let rawClient: DynamoDBClient;
 let db: DynamoClient<typeof entities, Actor>;
@@ -32,9 +32,9 @@ describe('named queries', () => {
     const rows = await db.Price.all({ symbol: 'q1' });
     expect(dates(rows)).toEqual(['2026-01-30', '2026-02-01', '2026-02-02', '2026-03-01']);
     expect(rows[2]).toEqual({
-      PK: 'NEXT_PRICES#q1',
+      PK: 'PRICES#q1',
       SK: 'PRICE#2026-02-02',
-      type: 'NEXT_PRICE',
+      type: 'PRICE',
       symbol: 'q1',
       date: '2026-02-02',
       close: 3,
@@ -99,21 +99,31 @@ describe('named queries', () => {
     expect(await db.Price.all(params, { limit: 9 })).toHaveLength(4);
   });
 
+  it('ask DynamoDB for no more items than the limit, so they are not paid for', async () => {
+    const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send');
+    try {
+      await db.Price.all({ symbol: 'q1' }, { limit: 2 });
+      expect(send.mock.calls.map(([command]) => command.input)).toEqual([expect.objectContaining({ Limit: 2 })]);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
     'refuse %s as a limit or max, before sending it',
     async (value) => {
       await expect(offline.Price.all({ symbol: 'q' }, { limit: value })).rejects.toThrow(
-        new RangeError(`NEXT_PRICE.all: limit must be a positive integer, got ${value}`),
+        new RangeError(`PRICE.all: limit must be a positive integer, got ${value}`),
       );
       await expect(offline.Price.all({ symbol: 'q' }, { max: value })).rejects.toThrow(
-        new RangeError(`NEXT_PRICE.all: max must be a positive integer, got ${value}`),
+        new RangeError(`PRICE.all: max must be a positive integer, got ${value}`),
       );
     },
   );
 
   it('refuse a missing or empty parameter, before sending it', async () => {
     await expect(offline.Price.on({ symbol: 'q', date: '' })).rejects.toThrow(
-      'NEXT_PRICE: key attribute "date" is missing or empty',
+      'PRICE: key attribute "date" is missing or empty',
     );
     await expect(offline.Price.on({ symbol: 'q' } as never)).rejects.toThrow('"date"');
   });
@@ -121,7 +131,7 @@ describe('named queries', () => {
   it('throw rather than return part of the data past max, unless there is a limit', async () => {
     const params = { symbol: 'q1' };
     await expect(db.Price.all(params, { max: 3 })).rejects.toThrow(
-      'NEXT_PRICE.all: found more than 3 items. Read a page at a time with .page(), set a limit, or raise max',
+      'PRICE.all: found more than 3 items. Read a page at a time with .page(), set a limit, or raise max',
     );
     expect(await db.Price.all(params, { max: 4 })).toHaveLength(4);
     expect(await db.Price.all(params, { max: 1, limit: 3 })).toHaveLength(3);
@@ -168,7 +178,7 @@ describe('the default max', () => {
 async function _queriesAreStrictlyTyped(client: DynamoClient<typeof entities, Actor>) {
   const [price] = await client.Price.all({ symbol: 's' });
   const close: number | undefined = price?.close;
-  const type: 'NEXT_PRICE' | undefined = price?.type;
+  const type: 'PRICE' | undefined = price?.type;
   void [close, type];
 
   // @ts-expect-error - date is part of the condition

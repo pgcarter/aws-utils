@@ -1,7 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { createDynamoClient } from '../../src/next/index.js';
-import { getActor } from '../fixtures';
-import { entities } from './fixtures';
+import { createDynamoClient } from '../src/index.js';
+import { entities, getActor } from './fixtures';
 
 export const tableName = process.env.DYNAMODB_TEST_TABLE!;
 

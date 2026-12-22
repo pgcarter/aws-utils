@@ -1,9 +1,8 @@
 import { type DynamoDBClient, TransactionConflictException } from '@aws-sdk/client-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type DynamoClient, isConditionFailure } from '../../src/next/index.js';
-import type { Actor } from '../fixtures';
+import { type DynamoClient, isConditionFailure } from '../src/index.js';
+import type { Actor, entities } from './fixtures';
 import { makeClient, makeDb, makeFailingDb, offline } from './client';
-import type { entities } from './fixtures';
 
 let rawClient: DynamoDBClient;
 let db: DynamoClient<typeof entities, Actor>;
@@ -133,13 +132,13 @@ describe('where', () => {
     const version = undefined as unknown as number;
     await expect(
       offline.SignIn.update({ userId: 'c' }, { total: 1 }, { where: { equals: { version } } }),
-    ).rejects.toThrow('NEXT_SIGN_IN: the condition on "version" has no value');
+    ).rejects.toThrow('SIGN_IN: the condition on "version" has no value');
     await expect(
       offline.SignIn.delete(
         { userId: 'c' },
         { where: { compare: [{ attribute: 'version', operator: 'eq', value: version }] } },
       ),
-    ).rejects.toThrow('NEXT_SIGN_IN: the condition on "version" has no value');
+    ).rejects.toThrow('SIGN_IN: the condition on "version" has no value');
   });
 
   it('supports optimistic locking on a version that may be absent', async () => {
@@ -233,19 +232,19 @@ describe('add', () => {
   ])('refuses to add to %s, before sending it', async (name, reason) => {
     await expect(
       offline.SignIn.update({ userId: 'a' }, {}, { add: { [name]: 1 } as never }),
-    ).rejects.toThrow(`NEXT_SIGN_IN: can't add to "${name}", which ${reason}`);
+    ).rejects.toThrow(`SIGN_IN: can't add to "${name}", which ${reason}`);
   });
 
   it('refuses to add to an attribute the same update sets', async () => {
     await expect(
       offline.SignIn.update({ userId: 'a' }, { total: 5 }, { add: { total: 1 } }),
-    ).rejects.toThrow('NEXT_SIGN_IN: can\'t both add to and set "total"');
+    ).rejects.toThrow('SIGN_IN: can\'t both add to and set "total"');
   });
 
   it('refuses to add to an attribute it also removes', async () => {
     await expect(
       offline.SignIn.update({ userId: 'a' }, {}, { add: { failures: 1 }, remove: ['failures'] }),
-    ).rejects.toThrow('NEXT_SIGN_IN: can\'t both add to and remove "failures"');
+    ).rejects.toThrow('SIGN_IN: can\'t both add to and remove "failures"');
   });
 });
 
