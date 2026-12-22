@@ -3,6 +3,7 @@ import { DeleteCommand, DynamoDBDocumentClient, GetCommand, UpdateCommand } from
 import type { Entities, EntityDefinition, OperationName } from './definition.js';
 import { isWriteConditionFailure, retryConflicts } from './failures.js';
 import { createQueries, type EntityQueries } from './queries.js';
+import { recoverKeyAttributes } from './recover.js';
 import {
   type ConditionOptions,
   createWrite,
@@ -122,7 +123,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
       ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
     });
     const { Attributes } = await retryConflicts(() => doc.send(command));
-    return Attributes;
+    return Attributes && recoverKeyAttributes(entity, Attributes);
   };
 
   /** Sends a write that may have a `where`, with which a missing item is expected too. */
@@ -146,7 +147,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
       });
       return unlessExpectedFailure(entity, { ...options, canBeMissing: true }, async () => {
         const { Attributes } = await retryConflicts(() => doc.send(command));
-        return Attributes;
+        return Attributes && recoverKeyAttributes(entity, Attributes);
       });
     },
     get: async (key: Values, { consistent }: { consistent?: boolean } = {}) => {
@@ -157,7 +158,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
           ConsistentRead: consistent,
         }),
       );
-      return Item;
+      return Item && recoverKeyAttributes(entity, Item);
     },
   }) satisfies Record<OperationName, unknown>;
 

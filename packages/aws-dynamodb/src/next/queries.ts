@@ -1,6 +1,7 @@
 import { type DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { decodeAfter, encodeNext, type InvalidAfterError, type PageContext } from './after.js';
 import type { EntityDefinition, NamedQuery, QueryConfig } from './definition.js';
+import { recoverKeyAttributes } from './recover.js';
 import { fillTemplate, keyNames, type Values } from './requests.js';
 import type { StoredRow } from './rows.js';
 
@@ -183,7 +184,7 @@ export const createQueries = (
             Limit: limit === undefined ? undefined : limit - items.length,
           }),
         );
-        items.push(...(result.Items ?? []));
+        items.push(...(result.Items ?? []).map((item) => recoverKeyAttributes(entity, item)));
         if (items.length > max) {
           throw new Error(
             `${label}: found more than ${max} items. Read a page at a time with .page(), set a limit, or raise max`,
