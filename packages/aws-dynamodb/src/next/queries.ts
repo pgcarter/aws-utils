@@ -1,7 +1,7 @@
 import { type DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { decodeAfter, encodeNext, type PageContext } from './after.js';
+import { decodeAfter, encodeNext, type InvalidAfterError, type PageContext } from './after.js';
 import type { EntityDefinition, NamedQuery, QueryConfig } from './definition.js';
-import { fillTemplate, type Values } from './requests.js';
+import { fillTemplate, keyNames, type Values } from './requests.js';
 import type { StoredRow } from './rows.js';
 
 const DEFAULT_MAX = 10_000;
@@ -26,7 +26,8 @@ export interface PageOptions extends ReadOptions {
   limit: number;
   /**
    * The `next` of the page before, read with the same parameters and order.
-   * Anything else throws an {@link InvalidAfterError} before any request.
+   * One from another query, order or partition, or outside this range, throws
+   * an {@link InvalidAfterError} before any request.
    */
   after?: string;
 }
@@ -91,7 +92,7 @@ const compareKeys = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buf
 const sortKeyCondition = (
   { begins, equals, between }: QueryConfig,
   fill: (template: string) => string,
-): { clause?: string; values: Values; accepts: PageContext['accepts'] } => {
+): { clause?: string; values: Values; accepts: PageContext['accepts']; range?: [string, string] } => {
   if (begins !== undefined) {
     const prefix = fill(begins);
     return {
@@ -114,6 +115,7 @@ const sortKeyCondition = (
       clause: '#sk BETWEEN :from AND :to',
       values: { ':from': from, ':to': to },
       accepts: (sortKey) => compareKeys(from, sortKey) <= 0 && compareKeys(sortKey, to) <= 0,
+      range: [from, to],
     };
   }
   return { values: {}, accepts: () => true };
@@ -123,18 +125,19 @@ const queryParams = (entity: EntityDefinition, query: QueryConfig, params: Value
   const fill = (template: string) => fillTemplate(entity, template, params);
   const { index } = query;
   const templates = index === 'key' ? entity.key : entity.indexes[index]!;
-  const prefix = index === 'key' ? '' : index;
+  const names = keyNames(index);
   const partition = fill(templates.PK);
-  const { clause, values, accepts } = sortKeyCondition(query, fill);
+  const { clause, values, accepts, range } = sortKeyCondition(query, fill);
   return {
     partition,
     accepts,
+    range,
     input: {
       IndexName: index === 'key' ? undefined : index,
       KeyConditionExpression: clause ? `#pk = :pk AND ${clause}` : '#pk = :pk',
       ExpressionAttributeNames: {
-        '#pk': `${prefix}PK`,
-        ...(clause ? { '#sk': `${prefix}SK` } : {}),
+        '#pk': names.PK,
+        ...(clause ? { '#sk': names.SK } : {}),
       },
       ExpressionAttributeValues: { ':pk': partition, ...values },
     },
@@ -193,13 +196,13 @@ export const createQueries = (
 
     const readAll = async (
       params: Values = {},
-      { limit, max = DEFAULT_MAX, ...options }: QueryOptions & Consistency<true> = {},
+      { newestFirst, consistent, limit, max = DEFAULT_MAX }: QueryOptions & Consistency<true> = {},
     ) => {
       if (limit !== undefined) assertPositiveInteger('limit', limit);
       assertPositiveInteger('max', max);
       const { input } = queryParams(entity, query, params);
       const limits = limit === undefined ? { max } : { limit };
-      const { items } = await read(input, { ...options, ...limits });
+      const { items } = await read(input, { newestFirst, consistent, ...limits });
       return items;
     };
 
@@ -208,9 +211,12 @@ export const createQueries = (
       { newestFirst = false, limit, after, consistent }: PageOptions & Consistency<true>,
     ): Promise<Page<Values>> => {
       assertPositiveInteger('limit', limit);
-      const { input, partition, accepts } = queryParams(entity, query, params);
+      const { input, partition, accepts, range } = queryParams(entity, query, params);
       const context = { query: label, index: query.index, newestFirst, partition, accepts };
       const startKey = after === undefined ? undefined : decodeAfter(context, after);
+      // DynamoDB refuses to start from the end of a range on the table, where nothing can follow.
+      const end = range?.[newestFirst ? 0 : 1];
+      if (query.index === 'key' && startKey && startKey.SK === end) return { items: [], next: undefined };
       const { items, lastKey } = await read(input, { newestFirst, consistent, limit, startKey });
       return { items, next: lastKey && encodeNext(context, lastKey) };
     };

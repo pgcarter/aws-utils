@@ -120,9 +120,10 @@ export const eventEntity = defineEntity('NEXT_EVENT', {
   queries: {
     inStream: { index: 'key', begins: 'EVENT#' },
     upTo: { index: 'key', between: ['EVENT#', 'EVENT#{seq}'] },
-    exactly: { index: 'key', equals: 'EVENT#{seq}' },
+    from: { index: 'key', between: ['EVENT#{seq}', 'EVENT#~'] },
     onDay: { index: 'GSI1' },
     onDayOfKind: { index: 'GSI1', begins: 'KIND#{kind}' },
+    onDayUpToKind: { index: 'GSI1', between: ['KIND#', 'KIND#{kind}'] },
   },
   audit: false,
 });
