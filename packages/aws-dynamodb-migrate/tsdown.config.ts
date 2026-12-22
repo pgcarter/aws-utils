@@ -1,12 +1,4 @@
 import { defineConfig } from 'tsdown';
+import { base } from '../../tsdown.base.mts';
 
-export default defineConfig({
-  entry: ['src/index.ts', 'src/cli/bin.ts'],
-  format: ['esm'],
-  dts: { sourcemap: false },
-  clean: true,
-  sourcemap: true,
-  target: 'es2022',
-  fixedExtension: false,
-  deps: { neverBundle: ['@aws-sdk/client-dynamodb', '@bm8/aws-dynamodb'] },
-});
+export default defineConfig({ ...base, entry: ['src/index.ts', 'src/cli/bin.ts'] });
