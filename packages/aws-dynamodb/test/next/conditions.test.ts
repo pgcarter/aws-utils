@@ -200,7 +200,7 @@ describe('add', () => {
     expect(await db.SignIn.upsert(row, { add: { failures: 1 } })).toMatchObject({ failures: 2 });
   });
 
-  it('wins over writing the same attribute, so a row that was read can be passed back', async () => {
+  it("wins over the row's own value in an upsert, so a row that was read can be passed back", async () => {
     const created = await db.SignIn.create({ userId: 'a4', total: 5 });
     await db.SignIn.update(created, {}, { add: { total: 1 } });
     expect(await db.SignIn.upsert(created, { add: { total: 1 } })).toMatchObject({ total: 7 });
@@ -243,6 +243,12 @@ describe('add', () => {
     await expect(
       offline.SignIn.update({ userId: 'a' }, {}, { add: { [name]: 1 } as never }),
     ).rejects.toThrow(`NEXT_SIGN_IN: can't add to "${name}", which ${reason}`);
+  });
+
+  it('refuses to add to an attribute the same update sets', async () => {
+    await expect(
+      offline.SignIn.update({ userId: 'a' }, { total: 5 }, { add: { total: 1 } }),
+    ).rejects.toThrow('NEXT_SIGN_IN: can\'t both add to and set "total"');
   });
 
   it('refuses to add to an attribute it also removes', async () => {
