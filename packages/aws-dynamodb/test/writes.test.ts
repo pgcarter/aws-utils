@@ -1,9 +1,9 @@
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DynamoClient } from '../../src/next/index.js';
-import { type Actor, TEST_ACTOR } from '../fixtures';
-import { makeClient, makeDb, offline } from './client';
-import type { entities } from './fixtures';
+import type { DynamoClient } from '../src/index.js';
+import { type Actor, type entities, TEST_ACTOR } from './fixtures';
+import { makeClient, makeDb, offline, tableName } from './client';
 
 const CREATED = '2026-04-25T12:00:00.000Z';
 const LATER = '2026-04-26T12:00:00.000Z';
@@ -33,11 +33,11 @@ describe('upsert', () => {
   it('creates a missing item, with its keys, type and audit fields', async () => {
     const saved = await db.Membership.upsert({ groupId: 'w1', userId: 'u1', role: 'owner' });
     expect(saved).toEqual({
-      PK: 'NEXT_GROUP#w1',
+      PK: 'GROUP#w1',
       SK: 'MEMBER#u1',
-      GSI1PK: 'NEXT_USER_GROUPS#u1',
+      GSI1PK: 'USER_GROUPS#u1',
       GSI1SK: 'GROUP#w1',
-      type: 'NEXT_MEMBERSHIP',
+      type: 'MEMBERSHIP',
       groupId: 'w1',
       userId: 'u1',
       role: 'owner',
@@ -86,7 +86,7 @@ describe('update', () => {
     await db.Membership.create({ ...key, role: 'member', note: 'old' });
     const updated = await db.Membership.update(key, {}, { remove: ['note'] });
     expect(updated).not.toHaveProperty('note');
-    expect(updated).toMatchObject({ role: 'member', type: 'NEXT_MEMBERSHIP' });
+    expect(updated).toMatchObject({ role: 'member', type: 'MEMBERSHIP' });
   });
 
   it('returns the item unchanged when there is nothing to write', async () => {
@@ -111,7 +111,32 @@ describe('update', () => {
   it('rejects changing a key attribute, even past the types', async () => {
     await expect(
       offline.Membership.update({ groupId: 'w15', userId: 'u15' }, { userId: 'other' } as never),
-    ).rejects.toThrow('NEXT_MEMBERSHIP: key attribute "userId" can\'t be changed');
+    ).rejects.toThrow('MEMBERSHIP: key attribute "userId" can\'t be changed');
+  });
+});
+
+describe('audit fields', () => {
+  it('are all filled in by the first write to an item stored without them', async () => {
+    const doc = DynamoDBDocumentClient.from(rawClient);
+    const audit = { createdAt: LATER, createdBy: TEST_ACTOR, modifiedAt: LATER, modifiedBy: TEST_ACTOR };
+    vi.setSystemTime(new Date(LATER));
+    for (const write of ['update', 'upsert'] as const) {
+      const attributes = { groupId: `w16-${write}`, userId: 'u16', role: 'member' as const };
+      const Item = { PK: `GROUP#${attributes.groupId}`, SK: 'MEMBER#u16', type: 'MEMBERSHIP', ...attributes };
+      await doc.send(new PutCommand({ TableName: tableName, Item }));
+      const written =
+        write === 'update'
+          ? await db.Membership.update(attributes, { role: 'owner' })
+          : await db.Membership.upsert({ ...attributes, role: 'owner' });
+      expect(written).toMatchObject({ role: 'owner', ...audit });
+    }
+  });
+
+  it('are never written if the entity has audit off', async () => {
+    const key = { portfolioId: 'w17', year: 2026 };
+    const item = { ...key, PK: 'PORTFOLIO#w17', SK: 'YEAR#2026', type: 'VALUATION', holdings: [] };
+    expect(await db.Valuation.upsert({ ...key, final: false, holdings: [] })).toEqual({ ...item, final: false });
+    expect(await db.Valuation.update(key, { final: true })).toEqual({ ...item, final: true });
   });
 });
 
@@ -122,15 +147,15 @@ describe('index keys', () => {
     const created = await db.Task.create({ taskId: 't20', ...task, dueAt: '2026-05-01' });
     const done = await db.Task.update({ taskId: 't20' }, { owner: 'bo', status: 'done', dueAt: '2026-05-02' });
     expect(created).toMatchObject({
-      GSI1PK: 'NEXT_DUE#open',
+      GSI1PK: 'DUE#open',
       GSI1SK: '2026-05-01#t20',
-      GSI2PK: 'NEXT_OWNER#ann',
+      GSI2PK: 'OWNER#ann',
       GSI2SK: 'open#t20',
     });
     expect(done).toMatchObject({
-      GSI1PK: 'NEXT_DUE#done',
+      GSI1PK: 'DUE#done',
       GSI1SK: '2026-05-02#t20',
-      GSI2PK: 'NEXT_OWNER#bo',
+      GSI2PK: 'OWNER#bo',
       GSI2SK: 'done#t20',
     });
   });
@@ -141,7 +166,7 @@ describe('index keys', () => {
 
     const key = { taskId: 't21' };
     const listed = await db.Task.update(key, { ...task, dueAt: '2026-05-01' });
-    expect(listed).toMatchObject({ GSI1PK: 'NEXT_DUE#open', GSI1SK: '2026-05-01#t21' });
+    expect(listed).toMatchObject({ GSI1PK: 'DUE#open', GSI1SK: '2026-05-01#t21' });
 
     const unlisted = await db.Task.update(key, {}, { remove: ['dueAt'] });
     expect(unlisted).toEqual({ ...created, modifiedAt: expect.any(String) });
@@ -150,7 +175,7 @@ describe('index keys', () => {
   it('joins a sparse index, then leaves it, by an upsert', async () => {
     const created = await db.Task.upsert({ taskId: 't22', ...task }, { remove: ['dueAt'] });
     const listed = await db.Task.upsert({ ...created, dueAt: '2026-05-01' });
-    expect(listed).toMatchObject({ GSI1PK: 'NEXT_DUE#open', GSI1SK: '2026-05-01#t22' });
+    expect(listed).toMatchObject({ GSI1PK: 'DUE#open', GSI1SK: '2026-05-01#t22' });
     expect(await db.Task.upsert({ taskId: 't22', ...task }, { remove: ['dueAt'] })).toEqual(created);
   });
 
@@ -186,7 +211,7 @@ describe('index keys', () => {
 
   it('refuses an update without every attribute an index needs, before sending it', async () => {
     await expect(offline.Task.update({ taskId: 't' }, { dueAt: '2026-05-01' })).rejects.toThrow(
-      /NEXT_TASK: writing "dueAt" also needs "status", to rebuild the keys of GSI1$/,
+      /TASK: writing "dueAt" also needs "status", to rebuild the keys of GSI1$/,
     );
     await expect(offline.Task.update({ taskId: 't' }, { owner: 'bo' })).rejects.toThrow(
       'writing "owner" also needs "status", to rebuild the keys of GSI2',

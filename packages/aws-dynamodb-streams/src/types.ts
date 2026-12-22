@@ -1,5 +1,5 @@
 import type { _Record } from '@aws-sdk/client-dynamodb-streams';
-import type { EntityDefinition, StoredRow } from '@bm8/aws-dynamodb/next';
+import type { EntityDefinition, StoredRow } from '@bm8/aws-dynamodb';
 
 export type DynamoDBRecord = _Record;
 

@@ -6,9 +6,8 @@ import {
   type DynamoClient,
   opaque,
   type RowOf,
-} from '../../src/next/index.js';
-import { type Actor, getActor } from '../fixtures';
-import { entities, membershipEntity, valuationEntity } from './fixtures';
+} from '../src/index.js';
+import { type Actor, entities, getActor, membershipEntity, valuationEntity } from './fixtures';
 
 const id = { type: 'string' } as const;
 const key = { PK: 'X#{id}', SK: 'X' } as const;
@@ -16,7 +15,7 @@ const key = { PK: 'X#{id}', SK: 'X' } as const;
 describe('defineEntity', () => {
   it('returns a plain definition, with audit, indexes and sparse filled in', () => {
     expect(membershipEntity).toEqual({
-      type: 'NEXT_MEMBERSHIP',
+      type: 'MEMBERSHIP',
       description: "A user's membership of a group, listed under the user in GSI1",
       audit: true,
       attributes: {
@@ -25,9 +24,9 @@ describe('defineEntity', () => {
         role: { type: { oneOf: ['owner', 'member'] } },
         note: { type: 'string', optional: true },
       },
-      key: { PK: 'NEXT_GROUP#{groupId}', SK: 'MEMBER#{userId}' },
+      key: { PK: 'GROUP#{groupId}', SK: 'MEMBER#{userId}' },
       indexes: {
-        GSI1: { PK: 'NEXT_USER_GROUPS#{userId}', SK: 'GROUP#{groupId}', sparse: false },
+        GSI1: { PK: 'USER_GROUPS#{userId}', SK: 'GROUP#{groupId}', sparse: false },
       },
       queries: {
         members: { index: 'key', begins: 'MEMBER#' },
@@ -231,7 +230,7 @@ async function _operationsAreStrictlyTyped(client: DynamoClient<typeof entities,
   void client.Valuation.get({ portfolioId: 'p', year: '2026' });
 
   const membership = await client.Membership.get({ groupId: 'g', userId: 'u' });
-  const type: 'NEXT_MEMBERSHIP' | undefined = membership?.type;
+  const type: 'MEMBERSHIP' | undefined = membership?.type;
   const actor: Actor | undefined = membership?.createdBy;
   const valuation = await client.Valuation.get({ portfolioId: 'p', year: 2026 });
   // @ts-expect-error - audit is off for valuations

@@ -6,7 +6,7 @@ import {
   type DynamoClient,
   isConditionFailure,
   type StoredRow,
-} from '@bm8/aws-dynamodb/next';
+} from '@bm8/aws-dynamodb';
 import { MigrationLockedError } from './errors.js';
 import { DEFAULT_ACTOR, LEDGER_PK, type LedgerActor } from './ledger.js';
 import type { MigrationLogger } from './logger.js';

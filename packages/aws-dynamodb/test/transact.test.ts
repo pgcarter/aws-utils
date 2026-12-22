@@ -5,10 +5,9 @@ import {
   createDynamoClient,
   type DynamoClient,
   isConditionFailure,
-} from '../../src/next/index.js';
-import { type Actor, TEST_ACTOR } from '../fixtures';
+} from '../src/index.js';
+import { type Actor, entities, TEST_ACTOR } from './fixtures';
 import { makeClient, makeDb, makeFailingDb, offline, tableName } from './client';
-import { entities } from './fixtures';
 
 let rawClient: DynamoDBClient;
 let db: DynamoClient<typeof entities, Actor>;
@@ -51,30 +50,30 @@ describe('transact', () => {
       modifiedBy: TEST_ACTOR,
     };
     expect(await db.Membership.get(member)).toEqual({
-      PK: 'NEXT_GROUP#t1',
+      PK: 'GROUP#t1',
       SK: 'MEMBER#t1',
-      GSI1PK: 'NEXT_USER_GROUPS#t1',
+      GSI1PK: 'USER_GROUPS#t1',
       GSI1SK: 'GROUP#t1',
-      type: 'NEXT_MEMBERSHIP',
+      type: 'MEMBERSHIP',
       ...member,
       role: 'owner',
       ...audit,
     });
     expect(await db.SignIn.get({ userId: 't1' })).toEqual({
-      PK: 'NEXT_SIGN_IN#t1',
+      PK: 'SIGN_IN#t1',
       SK: 'SIGN_IN',
-      type: 'NEXT_SIGN_IN',
+      type: 'SIGN_IN',
       userId: 't1',
       total: 0,
       failures: 2,
       ...audit,
     });
     expect(await db.Task.get(task)).toEqual({
-      PK: 'NEXT_TASK#t1',
+      PK: 'TASK#t1',
       SK: 'TASK',
-      GSI2PK: 'NEXT_OWNER#bo',
+      GSI2PK: 'OWNER#bo',
       GSI2SK: 'done#t1',
-      type: 'NEXT_TASK',
+      type: 'TASK',
       taskId: 't1',
       owner: 'bo',
       status: 'done',

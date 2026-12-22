@@ -4,7 +4,7 @@ import {
   defineEntity,
   type DynamoClient,
   type StoredRow,
-} from '@bm8/aws-dynamodb/next';
+} from '@bm8/aws-dynamodb';
 
 /** The partition every ledger row (and the lock) lives in, within the user's table. */
 export const LEDGER_PK = 'DB_MIGRATE' as const;

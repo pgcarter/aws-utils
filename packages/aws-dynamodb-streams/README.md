@@ -12,7 +12,7 @@ pnpm add @bm8/aws-dynamodb-streams
 
 ```ts
 // entities.ts
-import { defineEntity } from '@bm8/aws-dynamodb/next';
+import { defineEntity } from '@bm8/aws-dynamodb';
 
 const user = defineEntity('USER', {
   attributes: {

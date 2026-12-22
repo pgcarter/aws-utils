@@ -59,7 +59,7 @@ export const up = async ({ db }) => {
 `all` is a query on the entity's definition. This one lists every user through `GSI1`:
 
 ```ts
-import { defineEntity } from '@bm8/aws-dynamodb/next';
+import { defineEntity } from '@bm8/aws-dynamodb';
 
 export const userEntity = defineEntity('USER', {
   attributes: {
