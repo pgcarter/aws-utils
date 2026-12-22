@@ -2,7 +2,7 @@ import { type DynamoDBClient, TransactionConflictException } from '@aws-sdk/clie
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type DynamoClient, isConditionFailure } from '../../src/next/index.js';
 import type { Actor } from '../fixtures';
-import { makeClient, makeDb, offline } from './client';
+import { makeClient, makeDb, makeFailingDb, offline } from './client';
 import type { entities } from './fixtures';
 
 let rawClient: DynamoDBClient;
@@ -262,22 +262,8 @@ describe('isConditionFailure', () => {
 });
 
 describe('conflicts with a running transaction', () => {
-  /** Rejects the first `conflicts` requests as DynamoDB does; local DynamoDB never conflicts by itself. */
-  const withConflicts = (conflicts: number) => {
-    const client = makeClient();
-    const sent = { attempts: 0 };
-    client.middlewareStack.add(
-      (next) => async (args) => {
-        sent.attempts += 1;
-        if (sent.attempts <= conflicts) {
-          throw new TransactionConflictException({ message: 'conflict', $metadata: {} });
-        }
-        return next(args);
-      },
-      { step: 'initialize' },
-    );
-    return { db: makeDb(client), sent };
-  };
+  const conflict = new TransactionConflictException({ message: 'conflict', $metadata: {} });
+  const withConflicts = (conflicts: number) => makeFailingDb(conflicts, conflict);
 
   it('retries every kind of write', async () => {
     const row = { userId: 'r1', total: 1 };
