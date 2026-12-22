@@ -1,7 +1,8 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import type { Entities, EntityDefinition } from './definition.js';
+import type { Entities, EntityDefinition, OperationName } from './definition.js';
 import { isWriteConditionFailure, retryConflicts } from './failures.js';
+import { createQueries, type EntityQueries } from './queries.js';
 import {
   type ConditionOptions,
   createWrite,
@@ -54,7 +55,7 @@ export interface EntityOperations<D extends EntityDefinition, Actor extends obje
 }
 
 export type DynamoClient<E extends Entities, Actor extends object> = {
-  [K in keyof E]: EntityOperations<E[K], Actor>;
+  [K in keyof E]: EntityOperations<E[K], Actor> & EntityQueries<E[K], Actor>;
 } & {
   /**
    * Applies every operation, or none of them. Rejects if any condition fails,
@@ -158,11 +159,14 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
       );
       return Item;
     },
-  });
+  }) satisfies Record<OperationName, unknown>;
 
   return {
     ...Object.fromEntries(
-      Object.entries(entities).map(([name, entity]) => [name, operationsFor(entity)]),
+      Object.entries(entities).map(([name, entity]) => [
+        name,
+        { ...createQueries({ doc, tableName }, entity), ...operationsFor(entity) },
+      ]),
     ),
     transact: createTransact({ doc, tableName, entities, getAudit }),
   } as unknown as DynamoClient<E, Actor>;

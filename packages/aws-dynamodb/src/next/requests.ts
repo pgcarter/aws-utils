@@ -35,18 +35,21 @@ const placeholders = ({ PK, SK }: KeyTemplates): string[] =>
 
 const isAbsent = (value: unknown): value is null | undefined => value === undefined || value === null;
 
-/** Builds a table or index key, throwing if an attribute it needs is missing or empty. */
-export const fillKey = (entity: EntityDefinition, { PK, SK }: KeyTemplates, values: Values) => {
-  const fill = (template: string) =>
-    template.replace(PLACEHOLDER, (_, name: string) => {
-      const value = values[name];
-      if (isAbsent(value) || value === '') {
-        throw new Error(`${entity.type}: key attribute "${name}" is missing or empty`);
-      }
-      return String(value);
-    });
-  return { PK: fill(PK), SK: fill(SK) };
-};
+/** Fills in a template, throwing if an attribute it needs is missing or empty. */
+export const fillTemplate = (entity: EntityDefinition, template: string, values: Values) =>
+  template.replace(PLACEHOLDER, (_, name: string) => {
+    const value = values[name];
+    if (isAbsent(value) || value === '') {
+      throw new Error(`${entity.type}: key attribute "${name}" is missing or empty`);
+    }
+    return String(value);
+  });
+
+/** Builds a table or index key. */
+export const fillKey = (entity: EntityDefinition, { PK, SK }: KeyTemplates, values: Values) => ({
+  PK: fillTemplate(entity, PK, values),
+  SK: fillTemplate(entity, SK, values),
+});
 
 /** Drops anything the entity doesn't declare, including what the library manages. */
 const declaredAttributes = (entity: EntityDefinition, row: Values): Values =>
