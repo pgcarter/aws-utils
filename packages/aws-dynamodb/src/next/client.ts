@@ -22,7 +22,7 @@ type Patch<D> =
 
 type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T];
 
-/** Attributes to delete from an item. Only optional ones can be. */
+/** Attributes to delete from an item, even if the write also sets them. Only optional ones can be. */
 type Remove<D> = readonly OptionalKeys<Row<D>>[];
 
 export interface EntityOperations<D extends EntityDefinition, Actor extends object> {
@@ -67,6 +67,18 @@ export interface CreateDynamoClientOptions<E extends Entities, Actor extends obj
 
 type Values = Record<string, unknown>;
 
+/** What callers can ask of a write besides the attributes to set. */
+interface WriteOptions {
+  remove?: readonly string[];
+}
+
+/** One item's write, with every stored attribute worked out. */
+interface ItemWrite extends WriteOptions {
+  Key: { PK: string; SK: string };
+  set: Values;
+  condition?: string;
+}
+
 const PLACEHOLDER = /\{([^}]*)\}/g;
 
 const placeholders = ({ PK, SK }: KeyTemplates): string[] =>
@@ -91,20 +103,21 @@ const fillKey = (entity: EntityDefinition, { PK, SK }: KeyTemplates, values: Val
 const declaredAttributes = (entity: EntityDefinition, row: Values): Values =>
   Object.fromEntries(Object.entries(row).filter(([name]) => Object.hasOwn(entity.attributes, name)));
 
+/** An index's keys, under the attribute names they're stored as. */
+const storedIndexKeys = (index: string, { PK, SK }: { PK: string; SK: string }) => ({
+  [`${index}PK`]: PK,
+  [`${index}SK`]: SK,
+});
+
 /** Every index's keys, leaving out a sparse index the item has too few attributes for. */
-const indexKeys = (entity: EntityDefinition, row: Values): Values =>
-  Object.fromEntries(
-    Object.entries(entity.indexes).flatMap(([index, templates]) => {
-      if (templates.sparse && placeholders(templates).some((name) => isAbsent(row[name]))) {
-        return [];
-      }
-      const { PK, SK } = fillKey(entity, templates, row);
-      return [
-        [`${index}PK`, PK],
-        [`${index}SK`, SK],
-      ];
-    }),
-  );
+const indexKeys = (entity: EntityDefinition, row: Values): Values => {
+  const keys: Values = {};
+  for (const [index, templates] of Object.entries(entity.indexes)) {
+    if (templates.sparse && placeholders(templates).some((name) => isAbsent(row[name]))) continue;
+    Object.assign(keys, storedIndexKeys(index, fillKey(entity, templates, row)));
+  }
+  return keys;
+};
 
 /**
  * What a write to an item that may already exist does to its index keys.
@@ -115,7 +128,7 @@ const indexKeys = (entity: EntityDefinition, row: Values): Values =>
  */
 const indexChanges = (
   entity: EntityDefinition,
-  { key, written, removed }: { key: Values; written: Values; removed: readonly string[] },
+  { key, written, removed }: { key: Values; written: Values; removed: ReadonlySet<string> },
 ) => {
   const keyNames = placeholders(entity.key);
   // Only the key itself can be trusted: `key` may be a stored row that is out of date.
@@ -124,16 +137,15 @@ const indexChanges = (
   const remove: string[] = [];
   for (const [index, templates] of Object.entries(entity.indexes)) {
     const needed = placeholders(templates);
-    const missing = needed.find((name) => isAbsent(known[name]));
-    if (needed.some((name) => removed.includes(name))) {
-      remove.push(`${index}PK`, `${index}SK`);
+    const missing = needed.find((name) => known[name] === undefined);
+    if (needed.some((name) => removed.has(name))) {
+      remove.push(...Object.keys(storedIndexKeys(index, templates)));
     } else if (missing === undefined) {
-      const { PK, SK } = fillKey(entity, templates, known);
-      Object.assign(set, { [`${index}PK`]: PK, [`${index}SK`]: SK });
+      Object.assign(set, storedIndexKeys(index, fillKey(entity, templates, known)));
     } else {
-      const changed = needed.find((name) => !keyNames.includes(name) && !isAbsent(written[name]));
+      const changed = needed.find((name) => !keyNames.includes(name) && written[name] !== undefined);
       if (changed) {
-        const hint = templates.sparse
+        const hint = entity.attributes[missing]?.optional
           ? `. If the item has no "${missing}", pass remove: ["${missing}"]`
           : '';
         throw new Error(
@@ -146,7 +158,7 @@ const indexChanges = (
 };
 
 /** DynamoDB rejects empty expressions, so a write with nothing to change sends none. */
-const updateExpression = (...args: Parameters<typeof buildUpdateExpression>) => {
+const updateExpressionIfAny = (...args: Parameters<typeof buildUpdateExpression>) => {
   const expression = buildUpdateExpression(...args);
   return expression.UpdateExpression === '' ? {} : expression;
 };
@@ -172,20 +184,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
   const doc = DynamoDBDocumentClient.from(client ?? new DynamoDBClient({}));
 
   /** Sets and removes attributes on one item, stamping any audit fields. */
-  const write = async (
-    entity: EntityDefinition,
-    {
-      Key,
-      set,
-      remove,
-      condition,
-    }: {
-      Key: { PK: string; SK: string };
-      set: Values;
-      remove?: readonly string[];
-      condition?: string;
-    },
-  ) => {
+  const write = async (entity: EntityDefinition, { Key, set, remove, condition }: ItemWrite) => {
     const audit = entity.audit
       ? { actor: await getActor(), now: new Date().toISOString() }
       : undefined;
@@ -194,33 +193,31 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
         TableName: tableName,
         Key,
         ConditionExpression: condition,
-        ...updateExpression(set, remove, audit),
+        ...updateExpressionIfAny(set, remove, audit),
         ReturnValues: 'ALL_NEW',
       }),
     );
     return Attributes;
   };
 
-  /** Writes to an item that may already exist, keeping its index keys in step. */
-  const merge = async (
+  /** A write to an item that may already exist, keeping its index keys in step. */
+  const merge = (
     entity: EntityDefinition,
     key: Values,
     attributes: Values,
-    {
-      remove = [],
-      set,
-      condition,
-    }: { remove?: readonly string[]; set?: Values; condition?: string },
+    { remove = [] }: WriteOptions,
   ) => {
     const Key = fillKey(entity, entity.key, key);
-    const written = declaredAttributes(entity, attributes);
-    const indexes = indexChanges(entity, { key, written, removed: remove });
-    return write(entity, {
+    const removed = new Set(remove);
+    const written = Object.fromEntries(
+      Object.entries(declaredAttributes(entity, attributes)).filter(([name]) => !removed.has(name)),
+    );
+    const indexes = indexChanges(entity, { key, written, removed });
+    return {
       Key,
-      set: { ...written, ...indexes.set, ...set },
-      remove: [...remove, ...indexes.remove],
-      condition,
-    });
+      set: { ...written, ...indexes.set },
+      remove: [...removed, ...indexes.remove],
+    };
   };
 
   const operationsFor = (entity: EntityDefinition) => ({
@@ -230,15 +227,16 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
         set: { ...declaredAttributes(entity, row), ...indexKeys(entity, row), type: entity.type },
         condition: 'attribute_not_exists(PK)',
       }),
-    upsert: async (row: Values, options: { remove?: readonly string[] } = {}) =>
-      merge(entity, row, row, { ...options, set: { type: entity.type } }),
-    update: async (
-      key: Values,
-      patch: Values,
-      options: { remove?: readonly string[] } = {},
-    ) => {
+    upsert: async (row: Values, options: WriteOptions = {}) => {
+      const { set, ...rest } = merge(entity, row, row, options);
+      return write(entity, { ...rest, set: { ...set, type: entity.type } });
+    },
+    update: async (key: Values, patch: Values, options: WriteOptions = {}) => {
       assertKeyUnchanged(entity, key, patch);
-      return merge(entity, key, patch, { ...options, condition: 'attribute_exists(PK)' });
+      return write(entity, {
+        ...merge(entity, key, patch, options),
+        condition: 'attribute_exists(PK)',
+      });
     },
     delete: async (key: Values, { strict = false }: { strict?: boolean } = {}) => {
       const Key = fillKey(entity, entity.key, key);
