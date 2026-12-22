@@ -64,7 +64,8 @@ describe('upsert', () => {
     const created = await db.Membership.create({ groupId: 'w3', userId: 'u3', role: 'member', note: 'x' });
     const { note: _note, ...rest } = created;
     expect(await db.Membership.upsert({ ...created, role: 'owner' })).toEqual({ ...created, role: 'owner' });
-    expect(await db.Membership.upsert(rest, { remove: ['note'] })).toEqual(rest);
+    // `created` still has the note: removing an attribute wins over writing it.
+    expect(await db.Membership.upsert(created, { remove: ['note', 'note'] })).toEqual(rest);
   });
 });
 
@@ -118,7 +119,6 @@ describe('index keys', () => {
   const task = { owner: 'ann', status: 'open' as const };
 
   it('moves an item within its indexes when an attribute they use changes', async () => {
-    await db.Membership.create({ groupId: 'w20', userId: 'u20', role: 'member' });
     const created = await db.Task.create({ taskId: 't20', ...task, dueAt: '2026-05-01' });
     const done = await db.Task.update({ taskId: 't20' }, { owner: 'bo', status: 'done', dueAt: '2026-05-02' });
     expect(created).toMatchObject({
@@ -154,6 +154,24 @@ describe('index keys', () => {
     expect(await db.Task.upsert({ taskId: 't22', ...task }, { remove: ['dueAt'] })).toEqual(created);
   });
 
+  it('leaves a sparse index when a stored row is written back without the attribute', async () => {
+    const listed = await db.Task.create({ taskId: 't25', ...task, dueAt: '2026-05-01' });
+    const { dueAt: _dueAt, GSI1PK: _pk, GSI1SK: _sk, ...unlisted } = listed as typeof listed & {
+      GSI1PK: string;
+      GSI1SK: string;
+    };
+    expect(await db.Task.upsert(listed, { remove: ['dueAt'] })).toEqual(unlisted);
+  });
+
+  it('refuses null for an attribute an index needs, before sending it', async () => {
+    await expect(
+      offline.Task.update({ taskId: 't' }, { status: 'open', dueAt: null } as never),
+    ).rejects.toThrow('key attribute "dueAt" is missing or empty');
+    await expect(
+      offline.Valuation.update({ portfolioId: 'p', year: 1 }, { archivedAt: null } as never),
+    ).rejects.toThrow('key attribute "archivedAt" is missing or empty');
+  });
+
   it('leaves index keys alone when no attribute they use is written', async () => {
     const created = await db.Task.create({ taskId: 't23', ...task, dueAt: '2026-05-01' });
     expect(await db.Task.update({ taskId: 't23' }, { note: 'hi' })).toEqual({ ...created, note: 'hi' });
@@ -168,7 +186,7 @@ describe('index keys', () => {
 
   it('refuses an update without every attribute an index needs, before sending it', async () => {
     await expect(offline.Task.update({ taskId: 't' }, { dueAt: '2026-05-01' })).rejects.toThrow(
-      'NEXT_TASK: writing "dueAt" also needs "status", to rebuild the keys of GSI1',
+      /NEXT_TASK: writing "dueAt" also needs "status", to rebuild the keys of GSI1$/,
     );
     await expect(offline.Task.update({ taskId: 't' }, { owner: 'bo' })).rejects.toThrow(
       'writing "owner" also needs "status", to rebuild the keys of GSI2',
