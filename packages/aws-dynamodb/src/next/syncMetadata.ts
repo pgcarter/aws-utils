@@ -31,8 +31,9 @@ export interface SyncMetadataOptions<Actor extends object> {
   client?: DynamoDBClient;
   /**
    * With `false`, metadata for an entity that isn't in `entities` is an error,
-   * thrown before anything is written, instead of being removed. Use it if
-   * several apps describe parts of one table. Defaults to `true`.
+   * thrown before anything is written, instead of being removed. It guards a
+   * shared table against an app that knows only some of its entities. Items for
+   * unused indexes are still removed. Defaults to `true`.
    */
   prune?: boolean;
 }
@@ -43,7 +44,7 @@ export interface SyncMetadataResult {
   removed: string[];
 }
 
-/** Checked here as well as by `defineEntity`, as a definition can be written by hand. */
+/** Covers what `defineEntity` can't see, and definitions written by hand, which it never saw. */
 const assertCanSync = (definitions: readonly EntityDefinition[]) => {
   const seen = new Set<string>();
   for (const { type, key, indexes } of definitions) {
@@ -62,6 +63,13 @@ const assertCanSync = (definitions: readonly EntityDefinition[]) => {
     }
   }
 };
+
+/**
+ * Definitions are plain data, so this only drops options left `undefined`. The
+ * marshaller's `removeUndefinedValues` would too, but the SDK keeps that on the
+ * caller's client, where it would change their other writes.
+ */
+const withoutUndefined = (entities: Entities) => JSON.parse(JSON.stringify(entities)) as Entities;
 
 const describeEntity = (
   clientKey: string,
@@ -93,7 +101,7 @@ const describeIndex = (index: IndexName, definitions: readonly EntityDefinition[
 /**
  * Describes the table in its own `DB_METADATA` partition: a `TABLE` item, an
  * `ENTITY#<TYPE>` item for each entity and an `INDEX#<name>` item for each index
- * in use. Any other item there is removed. Idempotent; needs Query, PutItem and
+ * in use. Any other item there is removed (see `prune`). Idempotent; needs Query, PutItem and
  * DeleteItem. Call it yourself, such as from a deploy script: the client never does.
  */
 export const syncMetadata = async <Actor extends object>({
@@ -103,12 +111,11 @@ export const syncMetadata = async <Actor extends object>({
   client,
   prune = true,
 }: SyncMetadataOptions<Actor>): Promise<SyncMetadataResult> => {
-  const definitions = Object.values(entities);
+  const given = withoutUndefined(entities);
+  const definitions = Object.values(given);
   assertCanSync(definitions);
 
-  const doc = DynamoDBDocumentClient.from(client ?? new DynamoDBClient({}), {
-    marshallOptions: { removeUndefinedValues: true },
-  });
+  const doc = DynamoDBDocumentClient.from(client ?? new DynamoDBClient({}));
   const indexes = [
     ...new Set(definitions.flatMap((definition) => Object.keys(definition.indexes) as IndexName[])),
   ].toSorted();
@@ -122,12 +129,12 @@ export const syncMetadata = async <Actor extends object>({
       syncedAt: new Date().toISOString(),
       syncedBy: await getActor(),
     },
-    ...Object.entries(entities).map(([clientKey, entity]) => describeEntity(clientKey, entity)),
+    ...Object.entries(given).map(([clientKey, entity]) => describeEntity(clientKey, entity)),
     ...indexes.map((index) => describeIndex(index, definitions)),
   ];
   const written = items.map(({ SK }) => SK);
 
-  const removed: string[] = [];
+  const stale: string[] = [];
   const pages = paginateQuery(
     { client: doc },
     {
@@ -139,12 +146,12 @@ export const syncMetadata = async <Actor extends object>({
     },
   );
   for await (const { Items = [] } of pages) {
-    removed.push(...Items.map(({ SK }) => SK as string).filter((SK) => !written.includes(SK)));
+    stale.push(...Items.map(({ SK }) => SK as string).filter((SK) => !written.includes(SK)));
   }
-  const unknown = removed.filter((SK) => SK.startsWith(metadataSk.entity('')));
-  if (!prune && unknown.length > 0) {
+  const staleEntities = stale.filter((SK) => SK.startsWith(metadataSk.entity('')));
+  if (!prune && staleEntities.length > 0) {
     throw new Error(
-      `syncMetadata: ${tableName} describes entities that weren't given: ${unknown.join(', ')}. ` +
+      `syncMetadata: ${tableName} describes entities that weren't given: ${staleEntities.join(', ')}. ` +
         'Nothing was written. Add them to entities, or allow prune to remove them',
     );
   }
@@ -153,8 +160,8 @@ export const syncMetadata = async <Actor extends object>({
     const Item = { PK: DB_METADATA, type: DB_METADATA, ...item };
     await doc.send(new PutCommand({ TableName: tableName, Item }));
   }
-  for (const SK of removed) {
+  for (const SK of stale) {
     await doc.send(new DeleteCommand({ TableName: tableName, Key: { PK: DB_METADATA, SK } }));
   }
-  return { written, removed };
+  return { written, removed: stale };
 };
