@@ -25,7 +25,7 @@ type Options<IsOnKey> = QueryOptions &
       }
     : { consistent?: never });
 
-/** An entity's named queries. Each reads every match, in sort key order. */
+/** An entity's named queries. Each reads every match, in sort key order, unless given a `limit`. */
 export type EntityQueries<D, Actor extends object> =
   D extends EntityDefinition<string, object, string, boolean, string, infer Queries>
     ? {
