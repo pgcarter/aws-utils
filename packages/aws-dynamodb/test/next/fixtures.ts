@@ -42,8 +42,42 @@ export const taskEntity = defineEntity('NEXT_TASK', {
   },
 });
 
+/** Shares the membership's key, as two entities might by mistake. */
+export const lookalikeEntity = defineEntity('NEXT_LOOKALIKE', {
+  attributes: {
+    groupId: { type: 'string' },
+    userId: { type: 'string' },
+    note: { type: 'string', optional: true },
+  },
+  key: { PK: 'NEXT_GROUP#{groupId}', SK: 'MEMBER#{userId}' },
+});
+
+export const signInEntity = defineEntity('NEXT_SIGN_IN', {
+  attributes: {
+    userId: { type: 'string' },
+    failures: { type: 'number', optional: true },
+    version: { type: 'number', optional: true },
+    lastFailedAt: { type: 'string', optional: true },
+    locked: { type: 'boolean', optional: true },
+    level: { type: { oneOf: [1, 2] }, optional: true },
+    rank: { type: 'number', optional: true },
+    total: { type: 'number' },
+  },
+  key: { PK: 'NEXT_SIGN_IN#{userId}', SK: 'SIGN_IN' },
+  indexes: { GSI1: { PK: 'NEXT_RANKED', SK: '{rank}', sparse: true } },
+});
+
+export const scoreEntity = defineEntity('NEXT_SCORE', {
+  attributes: { boardId: { type: 'string' }, points: { type: 'number' } },
+  key: { PK: 'NEXT_SCORE#{boardId}', SK: 'SCORE' },
+  audit: false,
+});
+
 export const entities = {
+  Lookalike: lookalikeEntity,
   Membership: membershipEntity,
+  Score: scoreEntity,
+  SignIn: signInEntity,
   Task: taskEntity,
   Valuation: valuationEntity,
 };

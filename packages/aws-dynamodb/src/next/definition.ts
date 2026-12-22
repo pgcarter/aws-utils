@@ -119,6 +119,24 @@ interface Problem<Reason extends string> {
   problem: Reason;
 }
 
+/** Names used in any of an entity's templates. */
+type TemplateNames<C extends EntityConfig> =
+  | Placeholders<C['key']['PK' | 'SK']>
+  | {
+      [I in keyof C['indexes']]: C['indexes'][I] extends KeyTemplates
+        ? Placeholders<C['indexes'][I]['PK' | 'SK']>
+        : never;
+    }[keyof C['indexes']];
+
+/** Attributes a write can add to: declared as `number`, and not part of a key. */
+type CounterNames<C extends EntityConfig> = Exclude<
+  {
+    [K in keyof C['attributes']]: C['attributes'][K]['type'] extends 'number' ? K : never;
+  }[keyof C['attributes']] &
+    string,
+  TemplateNames<C>
+>;
+
 /** What's wrong with using an attribute in a template, or `never`. */
 type PlaceholderProblem<Name extends string, A extends Attributes, Sparse> = Name extends keyof A
   ? A[Name]['type'] extends Opaque
@@ -169,14 +187,15 @@ type CheckConfig<C extends EntityConfig> = {
 
 /**
  * An entity definition: a plain value, so it can be written by hand with
- * {@link defineEntity} or generated. `__row` and `__key` are type-only carriers
- * and are never set at runtime.
+ * {@link defineEntity} or generated. `__row`, `__key` and `__counter` are type-only
+ * carriers and are never set at runtime.
  */
 export interface EntityDefinition<
   TType extends string = string,
   TRow extends object = object,
   TKey extends string = string,
   TAudit extends boolean = boolean,
+  TCounter extends string = string,
 > {
   type: TType;
   description?: string;
@@ -186,6 +205,7 @@ export interface EntityDefinition<
   indexes: { [I in IndexName]?: Required<IndexTemplates> };
   readonly __row?: TRow;
   readonly __key?: TKey;
+  readonly __counter?: TCounter;
 }
 
 const MANAGED_NAMES = ['type', ...['', ...INDEX_NAMES].flatMap((index) => [`${index}PK`, `${index}SK`])];
@@ -222,7 +242,8 @@ export const defineEntity = <const TType extends string, const C extends EntityC
   TType,
   RowOf<C['attributes']>,
   Placeholders<C['key']['PK' | 'SK']>,
-  AuditOf<C['audit']>
+  AuditOf<C['audit']>,
+  CounterNames<C>
 > => {
   const { attributes, key, indexes = {}, audit = true, description }: EntityConfig = config;
   validate(type, config);

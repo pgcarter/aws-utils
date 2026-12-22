@@ -6,6 +6,7 @@ export {
   type EntityOperations,
   type StoredRow,
 } from './client.js';
+export { isConditionFailure, type Where } from './condition.js';
 export {
   type AttributeDefinition,
   type Attributes,

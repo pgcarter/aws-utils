@@ -1,8 +1,8 @@
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDynamoClient, defineEntity, type DynamoClient } from '../../src/next/index.js';
-import { type Actor, getActor, TEST_ACTOR } from '../fixtures';
-import { makeClient, makeDb, offline, tableName } from './client';
+import type { DynamoClient } from '../../src/next/index.js';
+import { type Actor, TEST_ACTOR } from '../fixtures';
+import { makeClient, makeDb, offline } from './client';
 import type { entities } from './fixtures';
 
 const CREATED = '2026-04-25T12:00:00.000Z';
@@ -221,26 +221,28 @@ describe('delete', () => {
       name: 'ConditionalCheckFailedException',
     });
   });
+});
 
-  it('refuses to delete an item of another entity type, strict or not', async () => {
-    const lookalike = defineEntity('NEXT_LOOKALIKE', {
-      attributes: { groupId: { type: 'string' }, userId: { type: 'string' } },
-      key: { PK: 'NEXT_GROUP#{groupId}', SK: 'MEMBER#{userId}' },
-    });
-    const other = createDynamoClient({
-      tableName,
-      entities: { lookalike },
-      client: rawClient,
-      getActor,
-    });
-    const created = await db.Membership.create({ ...key, groupId: 'w32', role: 'member' });
-    const same = { ...key, groupId: 'w32' };
-    for (const options of [{}, { strict: true }]) {
-      await expect(other.lookalike.delete(same, options)).rejects.toMatchObject({
+describe('an item of another entity type at the same key', () => {
+  it('is refused by every write, with or without a condition, and left unchanged', async () => {
+    const key = { groupId: 'w32', userId: 'u32' };
+    const created = await db.Membership.create({ ...key, role: 'member' });
+    const where = { absent: 'note' } as const;
+    const writes = [
+      () => db.Lookalike.upsert({ ...key, note: 'x' }),
+      () => db.Lookalike.upsert({ ...key, note: 'x' }, { where }),
+      () => db.Lookalike.update(key, { note: 'x' }),
+      () => db.Lookalike.update(key, { note: 'x' }, { where }),
+      () => db.Lookalike.delete(key),
+      () => db.Lookalike.delete(key, { strict: true }),
+      () => db.Lookalike.delete(key, { where }),
+    ];
+    for (const write of writes) {
+      await expect(write(), write.toString()).rejects.toMatchObject({
         name: 'ConditionalCheckFailedException',
       });
     }
-    expect(await db.Membership.get(same)).toEqual(created);
+    expect(await db.Membership.get(key)).toEqual(created);
   });
 });
 
