@@ -44,7 +44,7 @@ export const buildCondition = (
   const values: Record<string, unknown> = { ':type': entityType };
   const clauses = [canCreate ? '(attribute_not_exists(PK) OR #type = :type)' : '#type = :type'];
 
-  const compare = (attribute: string, operator: Operator, value: unknown, orAbsent = false) => {
+  const addComparison = (attribute: string, operator: Operator, value: unknown, orAbsent = false) => {
     if (value === undefined) {
       throw new Error(`${entityType}: the condition on "${attribute}" has no value`);
     }
@@ -64,10 +64,10 @@ export const buildCondition = (
     clauses.push('attribute_not_exists(#absent)');
   }
   for (const [attribute, value] of Object.entries(where.equals ?? {})) {
-    compare(attribute, 'eq', value);
+    addComparison(attribute, 'eq', value);
   }
   for (const { attribute, operator, value, orAbsent } of where.compare ?? []) {
-    compare(attribute, operator, value, orAbsent);
+    addComparison(attribute, operator, value, orAbsent);
   }
   return {
     ConditionExpression: clauses.join(' AND '),
@@ -78,8 +78,8 @@ export const buildCondition = (
 
 /**
  * Whether a write was rejected by its condition: a `create` of an item that
- * exists, an `update` of one that doesn't, or any write to an item of another
- * entity type.
+ * exists, an `update` or `strict` delete of one that doesn't, or any write to an
+ * item of another entity type.
  */
 export const isConditionFailure = (error: unknown): error is ConditionalCheckFailedException =>
   error instanceof Error && error.name === 'ConditionalCheckFailedException';

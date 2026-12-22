@@ -29,7 +29,8 @@ type Remove<D> = readonly OptionalKeys<Row<D>>[];
 
 /**
  * Amounts to add to numeric attributes, atomically. An absent one counts from
- * zero. Adding wins over writing the same attribute.
+ * zero. In an `upsert` the row's own value for the attribute is ignored, even if
+ * that creates the item; an `update` can't both add to and set one.
  */
 type Add<D> =
   D extends EntityDefinition<string, infer R, string, boolean, infer Counter>
@@ -42,7 +43,7 @@ interface Changes<D> {
   remove?: Remove<D>;
 }
 
-/** A condition on the stored item. If it fails, or there's no item to change, the write resolves to `undefined`. */
+/** A condition on the stored item. If it fails, the write changes nothing and resolves to `undefined`. */
 interface Conditional<D, Actor extends object> {
   where?: Where<StoredRow<D, Actor>>;
 }
@@ -63,7 +64,7 @@ export interface EntityOperations<D extends EntityDefinition, Actor extends obje
       options: Changes<D> & Conditional<D, Actor>,
     ): Promise<StoredRow<D, Actor> | undefined>;
   };
-  /** Changes an existing item. Without `where`, fails if there isn't one at that key. */
+  /** Changes an existing item. If there isn't one, fails, or with `where` resolves to `undefined`. */
   update: {
     (
       key: Key<D>,
@@ -208,7 +209,10 @@ const indexChanges = (
   return { set, remove };
 };
 
-/** An update and its condition. DynamoDB rejects empty expressions, so with nothing to change only the condition is sent. */
+/**
+ * An update and its condition. DynamoDB rejects empty expressions, so with
+ * nothing to change only the condition is sent.
+ */
 const withCondition = (
   { UpdateExpression, ...update }: ExpressionParts & { UpdateExpression: string },
   condition: ItemWrite['condition'],
@@ -274,6 +278,13 @@ const assertKeyUnchanged = (entity: EntityDefinition, key: Values, patch: Values
   }
 };
 
+const assertNotSetAndAdded = (entity: EntityDefinition, patch: Values, add: Values = {}) => {
+  const both = Object.keys(add).find((name) => add[name] !== undefined && patch[name] !== undefined);
+  if (both) {
+    throw new Error(`${entity.type}: can't both add to and set "${both}"`);
+  }
+};
+
 export const createDynamoClient = <E extends Entities, Actor extends object>({
   tableName,
   entities,
@@ -285,7 +296,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
   }
   const doc = DynamoDBDocumentClient.from(client ?? new DynamoDBClient({}));
 
-  /** Sets and removes attributes on one item, stamping any audit fields. */
+  /** Sends one item's write, stamping any audit fields. */
   const write = async (entity: EntityDefinition, { Key, set, add, remove, condition }: ItemWrite) => {
     const audit = entity.audit
       ? { actor: await getActor(), now: new Date().toISOString() }
@@ -302,28 +313,31 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
   };
 
   /** A write to an item that may already exist, keeping its index keys in step. */
-  const merge = (
+  const merge = async (
     entity: EntityDefinition,
-    key: Values,
-    attributes: Values,
-    { add = {}, remove = [] }: WriteOptions,
+    { key, attributes, canCreate }: { key: Values; attributes: Values; canCreate: boolean },
+    { add = {}, remove = [], where }: WriteOptions,
   ) => {
     const Key = fillKey(entity, entity.key, key);
     const removed = new Set(remove);
     const added = additions(entity, add, removed);
-    // Adding or removing an attribute wins over writing it, as DynamoDB allows only one.
+    // DynamoDB allows only one change per attribute: adding or removing wins over writing.
     const written = Object.fromEntries(
       Object.entries(declaredAttributes(entity, attributes)).filter(
         ([name]) => !removed.has(name) && !Object.hasOwn(added, name),
       ),
     );
     const indexes = indexChanges(entity, { key, written, removed });
-    return {
+    const item: ItemWrite = {
       Key,
-      set: { ...written, ...indexes.set },
+      set: { ...written, ...indexes.set, ...(canCreate ? { type: entity.type } : {}) },
       add: added,
       remove: [...removed, ...indexes.remove],
+      condition: buildCondition(entity.type, { where, canCreate }),
     };
+    return unlessExpectedFailure(entity, { where, canBeMissing: where !== undefined }, () =>
+      write(entity, item),
+    );
   };
 
   const operationsFor = (entity: EntityDefinition) => ({
@@ -333,22 +347,12 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
         set: { ...declaredAttributes(entity, row), ...indexKeys(entity, row), type: entity.type },
         condition: { ConditionExpression: 'attribute_not_exists(PK)' },
       }),
-    upsert: async (row: Values, options: WriteOptions = {}) => {
-      const { where } = options;
-      const { set, ...rest } = merge(entity, row, row, options);
-      const condition = buildCondition(entity.type, { where, canCreate: true });
-      return unlessExpectedFailure(entity, { where, canBeMissing: where !== undefined }, () =>
-        write(entity, { ...rest, set: { ...set, type: entity.type }, condition }),
-      );
-    },
+    upsert: async (row: Values, options: WriteOptions = {}) =>
+      merge(entity, { key: row, attributes: row, canCreate: true }, options),
     update: async (key: Values, patch: Values, options: WriteOptions = {}) => {
-      const { where } = options;
       assertKeyUnchanged(entity, key, patch);
-      const changes = merge(entity, key, patch, options);
-      const condition = buildCondition(entity.type, { where });
-      return unlessExpectedFailure(entity, { where, canBeMissing: where !== undefined }, () =>
-        write(entity, { ...changes, condition }),
-      );
+      assertNotSetAndAdded(entity, patch, options.add);
+      return merge(entity, { key, attributes: patch, canCreate: false }, options);
     },
     delete: async (
       key: Values,
