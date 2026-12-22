@@ -175,3 +175,22 @@ function _reservedAndUnknownNamesAreRejected() {
   defineEntity('BAD', { attributes: { id }, key, indexs: { GSI1: { PK: 'N', SK: '{id}' } } });
 }
 void _reservedAndUnknownNamesAreRejected;
+
+function _widenedConfigsAreNotTrusted(isAudited: boolean) {
+  const widenedKey = { PK: 'X#{nope}', SK: 'X' };
+  // @ts-expect-error - a template must be a literal, or its placeholders can't be checked
+  defineEntity('BAD', { attributes: { id }, key: widenedKey });
+
+  const note = { type: 'string' as const, optional: true };
+  // @ts-expect-error - 'note' may be optional
+  defineEntity('BAD', { attributes: { id, note }, key: { PK: 'X#{id}', SK: '{note}' } });
+  const noted = defineEntity('OK', { attributes: { id, note }, key });
+  const row: Equal<NonNullable<typeof noted.__row>, { id: string; note?: string }> = true;
+
+  const maybeAudited = defineEntity('OK', { attributes: { id }, key, audit: isAudited });
+  const client = createDynamoClient({ tableName: 't', entities: { maybeAudited }, getActor });
+  // @ts-expect-error - audit may be off
+  void client.maybeAudited.get({ id: 'x' }).then((stored) => stored?.createdAt);
+  void row;
+}
+void _widenedConfigsAreNotTrusted;
