@@ -107,7 +107,7 @@ Thin wrapper over the core (built second). All five ship in v1:
 
 ## Packaging
 
-- `@bm8/aws-dynamodb-migrate`, ESM, Node ≥24, tsup-built, vitest + `dynamodb-local` for integration tests — matches the rest of the workspace.
+- `@bm8/aws-dynamodb-migrate`, ESM, Node ≥24, tsdown-built, vitest + `dynamodb-local` for integration tests — matches the rest of the workspace.
 - Depends on `@bm8/aws-dynamodb` (`workspace:*`). Adds a `bin` for the CLI.
 - Lockstep-versioned with the other `@bm8/aws-*` packages via Changesets.
 

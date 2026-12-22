@@ -5,7 +5,7 @@
     "rootDir": "src",
     "composite": true,
     // `tsc -b` only needs declarations for project references; the JS in dist
-    // comes from tsup, which embeds __LIBRARY_VERSION__ (see tsup.config.ts).
+    // comes from tsdown, which embeds __LIBRARY_VERSION__ (see tsdown.config.ts).
     "emitDeclarationOnly": true
   },
   "references": [{ "path": "../aws-core" }],

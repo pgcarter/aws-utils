@@ -1,4 +1,4 @@
-/** Replaced at build time by tsup's (and vitest's) `define` with package.json's version. */
+/** Replaced at build time by tsdown's (and vitest's) `define` with package.json's version. */
 declare const __LIBRARY_VERSION__: string;
 
 /** This package's version, embedded at build time. */
