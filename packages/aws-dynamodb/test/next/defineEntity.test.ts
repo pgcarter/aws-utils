@@ -1,0 +1,177 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { describe, expect, it } from 'vitest';
+import {
+  createDynamoClient,
+  defineEntity,
+  type DynamoClient,
+  opaque,
+  type RowOf,
+} from '../../src/next/index.js';
+import { type Actor, getActor } from '../fixtures';
+import { entities, membershipEntity, valuationEntity } from './fixtures';
+
+const id = { type: 'string' } as const;
+const key = { PK: 'X#{id}', SK: 'X' } as const;
+
+describe('defineEntity', () => {
+  it('returns a plain definition, with audit, indexes and sparse filled in', () => {
+    expect(membershipEntity).toEqual({
+      type: 'NEXT_MEMBERSHIP',
+      description: "A user's membership of a group, listed under the user in GSI1",
+      audit: true,
+      attributes: {
+        groupId: { type: 'string' },
+        userId: { type: 'string' },
+        role: { type: { oneOf: ['owner', 'member'] } },
+        note: { type: 'string', optional: true },
+      },
+      key: { PK: 'NEXT_GROUP#{groupId}', SK: 'MEMBER#{userId}' },
+      indexes: {
+        GSI1: { PK: 'NEXT_USER_GROUPS#{userId}', SK: 'GROUP#{groupId}', sparse: false },
+      },
+    });
+    expect(valuationEntity.audit).toBe(false);
+    expect(valuationEntity.indexes.GSI1?.sparse).toBe(true);
+    expect(defineEntity('PLAIN', { attributes: { id }, key })).toEqual({
+      type: 'PLAIN',
+      audit: true,
+      attributes: { id },
+      key,
+      indexes: {},
+    });
+  });
+
+  it('rejects DB_METADATA as an entity type or a partition', () => {
+    expect(() => defineEntity('DB_METADATA', { attributes: { id }, key })).toThrow(/reserved/);
+    expect(() =>
+      defineEntity('BAD', { attributes: { id }, key: { PK: 'DB_METADATA', SK: 'X' } }),
+    ).toThrow(/DB_METADATA.*reserved/);
+    expect(() =>
+      defineEntity('BAD', {
+        attributes: { id },
+        key,
+        indexes: { GSI2: { PK: 'DB_METADATA', SK: 'X' } },
+      }),
+    ).toThrow(/DB_METADATA.*reserved/);
+  });
+
+  it.each(['PK', 'SK', 'GSI1PK', 'GSI2SK', 'type', 'createdAt', 'modifiedBy'])(
+    'rejects an attribute named %s, which the library manages',
+    (name) => {
+      const config = { attributes: { id, [name]: id }, key };
+      expect(() => defineEntity('BAD', config as never)).toThrow(`"${name}"`);
+    },
+  );
+
+  it('allows attributes named after audit fields when audit is off', () => {
+    const own = defineEntity('OWN_AUDIT', {
+      attributes: { id, createdAt: { type: 'number' } },
+      key,
+      audit: false,
+    });
+    expect(own.attributes.createdAt).toEqual({ type: 'number' });
+  });
+
+  it('rejects an entity named transact', () => {
+    const transact = defineEntity('PLAIN', { attributes: { id }, key });
+    const create = () =>
+      createDynamoClient({
+        tableName: 't',
+        // @ts-expect-error - `transact` is reserved for the client's own method
+        entities: { transact },
+        client: new DynamoDBClient({ region: 'local' }),
+        getActor,
+      });
+    expect(create).toThrow(/transact/);
+  });
+});
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+
+function _rowTypesAreInferred(client: DynamoClient<typeof entities, Actor>) {
+  type Row<K extends keyof typeof entities> = Parameters<(typeof client)[K]['create']>[0];
+  const membership: Equal<
+    Row<'Membership'>,
+    { groupId: string; userId: string; role: 'owner' | 'member'; note?: string }
+  > = true;
+  const valuation: Equal<
+    Row<'Valuation'>,
+    {
+      portfolioId: string;
+      year: number;
+      final: boolean;
+      holdings: { symbol: string; units: number }[];
+      archivedAt?: string;
+    }
+  > = true;
+  const direct: Equal<RowOf<{ n: { type: { oneOf: readonly [1, 2] } } }>, { n: 1 | 2 }> = true;
+  void [membership, valuation, direct];
+}
+void _rowTypesAreInferred;
+
+async function _operationsAreStrictlyTyped(client: DynamoClient<typeof entities, Actor>) {
+  // @ts-expect-error - role is required
+  void client.Membership.create({ groupId: 'g', userId: 'u' });
+  // @ts-expect-error - 'admin' is not a role
+  void client.Membership.create({ groupId: 'g', userId: 'u', role: 'admin' });
+  // @ts-expect-error - keys are built by the client
+  void client.Membership.create({ groupId: 'g', userId: 'u', role: 'owner', PK: 'x' });
+  // @ts-expect-error - userId is part of the key
+  void client.Membership.get({ groupId: 'g' });
+  // @ts-expect-error - role is not part of the key
+  void client.Membership.get({ groupId: 'g', userId: 'u', role: 'owner' });
+  // @ts-expect-error - year is a number
+  void client.Valuation.get({ portfolioId: 'p', year: '2026' });
+
+  const membership = await client.Membership.get({ groupId: 'g', userId: 'u' });
+  const type: 'NEXT_MEMBERSHIP' | undefined = membership?.type;
+  const actor: Actor | undefined = membership?.createdBy;
+  const valuation = await client.Valuation.get({ portfolioId: 'p', year: 2026 });
+  // @ts-expect-error - audit is off for valuations
+  void valuation?.createdAt;
+  void [type, actor];
+}
+void _operationsAreStrictlyTyped;
+
+function _templatesAreChecked() {
+  const attributes = {
+    id,
+    note: { type: 'string', optional: true },
+    tags: { type: opaque<string[]>('string[]') },
+    size: { type: { oneOf: ['s', 'm'] } },
+  } as const;
+  defineEntity('OK', { attributes, key: { PK: 'X#{id}', SK: '{size}' } });
+  // @ts-expect-error - 'idd' is not an attribute
+  defineEntity('BAD', { attributes, key: { PK: 'X#{idd}', SK: 'X' } });
+  // @ts-expect-error - 'note' is optional
+  defineEntity('BAD', { attributes, key: { PK: 'X', SK: '{note}' } });
+  // @ts-expect-error - 'tags' is opaque
+  defineEntity('BAD', { attributes, key: { PK: 'X', SK: '{tags}' } });
+  // @ts-expect-error - the placeholder is never closed
+  defineEntity('BAD', { attributes, key: { PK: 'X#{id', SK: 'X' } });
+
+  defineEntity('OK', { attributes, key, indexes: { GSI1: { PK: 'N', SK: '{note}', sparse: true } } });
+  // @ts-expect-error - 'note' is optional, so the index must be sparse
+  defineEntity('BAD', { attributes, key, indexes: { GSI1: { PK: 'N', SK: '{note}' } } });
+  // @ts-expect-error - 'tags' is opaque, even in a sparse index
+  defineEntity('BAD', { attributes, key, indexes: { GSI1: { PK: 'N', SK: '{tags}', sparse: true } } });
+  // @ts-expect-error - 'nope' is not an attribute
+  defineEntity('BAD', { attributes, key, indexes: { GSI1: { PK: 'N', SK: '{nope}', sparse: true } } });
+  // @ts-expect-error - there is no GSI3
+  defineEntity('BAD', { attributes, key, indexes: { GSI3: { PK: 'N', SK: '{id}' } } });
+}
+void _templatesAreChecked;
+
+function _reservedAndUnknownNamesAreRejected() {
+  // @ts-expect-error - PK is managed by the library
+  defineEntity('BAD', { attributes: { id, PK: id }, key });
+  // @ts-expect-error - createdAt is managed by the library while audit is on
+  defineEntity('BAD', { attributes: { id, createdAt: id }, key });
+  defineEntity('OK', { attributes: { id, createdAt: id }, key, audit: false });
+  // @ts-expect-error - entity types are upper case
+  defineEntity('bad', { attributes: { id }, key });
+  // @ts-expect-error - a misspelled option would otherwise be ignored
+  defineEntity('BAD', { attributes: { id }, key, indexs: { GSI1: { PK: 'N', SK: '{id}' } } });
+}
+void _reservedAndUnknownNamesAreRejected;
