@@ -18,3 +18,21 @@ export const makeDb = (client = makeClient()) =>
 
 /** Nothing listens here, so an operation that reaches the network fails with ECONNREFUSED. */
 export const offline = makeDb(makeClient('http://127.0.0.1:1'));
+
+/**
+ * Rejects the first `failures` requests with `error`, counting every attempt.
+ * For transaction conflicts, which local DynamoDB never raises by itself.
+ */
+export const makeFailingDb = (failures: number, error: Error) => {
+  const client = makeClient();
+  const sent = { attempts: 0 };
+  client.middlewareStack.add(
+    (next) => async (args) => {
+      sent.attempts += 1;
+      if (sent.attempts <= failures) throw error;
+      return next(args);
+    },
+    { step: 'initialize' },
+  );
+  return { db: makeDb(client), sent };
+};

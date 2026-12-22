@@ -1,5 +1,3 @@
-import type { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
-
 const COMPARATORS = { eq: '=', ne: '<>', lt: '<', lte: '<=', gt: '>', gte: '>=' } as const;
 
 type Operator = keyof typeof COMPARATORS;
@@ -33,16 +31,16 @@ export interface AnyWhere {
 }
 
 /**
- * The condition for writing one item. It always holds the item to the entity's
- * type, so a write can't change an item of another type at the same key.
+ * The condition for an operation on one item. It always holds the item to the
+ * entity's type, so a write can't change an item of another type at the same key.
  */
 export const buildCondition = (
   entityType: string,
-  { where = {}, canCreate = false }: { where?: AnyWhere; canCreate?: boolean },
+  { where = {}, canBeMissing = false }: { where?: AnyWhere; canBeMissing?: boolean },
 ) => {
   const names: Record<string, string> = { '#type': 'type' };
   const values: Record<string, unknown> = { ':type': entityType };
-  const clauses = [canCreate ? '(attribute_not_exists(PK) OR #type = :type)' : '#type = :type'];
+  const clauses = [canBeMissing ? '(attribute_not_exists(PK) OR #type = :type)' : '#type = :type'];
 
   const addComparison = (attribute: string, operator: Operator, value: unknown, orAbsent = false) => {
     if (value === undefined) {
@@ -75,11 +73,3 @@ export const buildCondition = (
     ExpressionAttributeValues: values,
   };
 };
-
-/**
- * Whether a write was rejected by its condition: a `create` of an item that
- * exists, an `update` of one that doesn't, or any write to an item of another
- * entity type.
- */
-export const isConditionFailure = (error: unknown): error is ConditionalCheckFailedException =>
-  error instanceof Error && error.name === 'ConditionalCheckFailedException';

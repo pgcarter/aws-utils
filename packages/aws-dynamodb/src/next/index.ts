@@ -4,9 +4,8 @@ export {
   type DynamoClient,
   type Entities,
   type EntityOperations,
-  type StoredRow,
 } from './client.js';
-export { isConditionFailure, type Where } from './condition.js';
+export type { Where } from './condition.js';
 export {
   type AttributeDefinition,
   type Attributes,
@@ -22,3 +21,6 @@ export {
   type Opaque,
   type RowOf,
 } from './definition.js';
+export { conditionFailureIndexes, isConditionFailure } from './failures.js';
+export type { StoredRow } from './rows.js';
+export type { TransactClient, TransactOperation, TransactOperations } from './transact.js';
