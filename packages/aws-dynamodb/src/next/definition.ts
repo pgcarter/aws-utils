@@ -266,7 +266,7 @@ type CheckConfig<C extends EntityConfig> = {
 
 /**
  * An entity definition: a plain value, so it can be written by hand with
- * {@link defineEntity} or generated. the `__` properties are
+ * {@link defineEntity} or generated. The `__` properties are
  * type-only carriers, never set at runtime.
  */
 export interface EntityDefinition<
@@ -307,7 +307,7 @@ const validateQuery = (
   const conditions = [begins, equals, between].filter((condition) => condition !== undefined);
   if (conditions.length > 1) return 'has more than one condition';
   if (conditions.flat().includes('')) return 'has an empty condition';
-  if (!canMatchSortKey(query, templates.SK, attributes)) {
+  if (!canMatchSortKey(query, templates, attributes)) {
     return `can never match ${query.index}'s sort key, "${templates.SK}"`;
   }
   return undefined;

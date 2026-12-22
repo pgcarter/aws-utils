@@ -28,9 +28,9 @@ interface ExpressionParts {
   ExpressionAttributeValues?: Values;
 }
 
-const PLACEHOLDER = /\{([^}]*)\}/g;
+export const PLACEHOLDER = /\{([^}]*)\}/g;
 
-const placeholders = ({ PK, SK }: KeyTemplates): string[] =>
+export const placeholders = ({ PK, SK }: KeyTemplates): string[] =>
   [...`${PK}${SK}`.matchAll(PLACEHOLDER)].map((match) => match[1]!);
 
 const isAbsent = (value: unknown): value is null | undefined => value === undefined || value === null;

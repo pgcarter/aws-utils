@@ -78,7 +78,7 @@ describe('defineEntity', () => {
   });
 
   describe('queries', () => {
-    const define = (query: object, name = 'q') => () =>
+    const define = (query: object, name = 'q', entity: object = {}) => () =>
       defineEntity('BAD', {
         attributes: {
           id,
@@ -86,6 +86,7 @@ describe('defineEntity', () => {
           status: { type: { oneOf: ['open', 'done'] } },
           year: { type: 'number' },
           final: { type: 'boolean' },
+          at: id,
         },
         key: { PK: 'X#{id}', SK: 'ITEM#{id}#{year}' },
         indexes: {
@@ -93,6 +94,7 @@ describe('defineEntity', () => {
           GSI2: { PK: 'X', SK: '{final}' },
         },
         queries: { [name]: query },
+        ...entity,
       } as never);
 
     it.each([
@@ -133,9 +135,35 @@ describe('defineEntity', () => {
       { index: 'GSI1', equals: 'open' },
       { index: 'GSI1', begins: '{year}#' },
       { index: 'GSI1', between: ['p', 'z'] },
+      { index: 'GSI1', between: ['e', 'n'] },
+      { index: 'key', between: ['ITEM#{id}#f', 'ITEM#{id}#z'] },
       { index: 'GSI2', begins: 'yes' },
     ])('rejects %j, which can never match', (query) => {
       expect(define(query)).toThrow(/^defineEntity: query "q" can never match .* \(in BAD\)$/);
+    });
+
+    // A parameter needn't equal the stored value, unless the partition fixes it.
+    it.each([
+      { between: ['TXN#', 'TXN#{at}'] },
+      { between: ['TXN#{at}~', 'TXN#~'] },
+      { between: ['TXN#{at}', 'TXN#{at}~'] },
+      { begins: 'TXN#{at}T' },
+      { begins: 'TXN#{at}#{id}#' },
+      { equals: 'TXN#{at}' },
+    ])('allows %j where the attribute varies within the partition', (query) => {
+      const key = { PK: 'P#{other}', SK: 'TXN#{at}#{id}' };
+      expect(define({ index: 'key', ...query }, 'q', { key })).not.toThrow();
+    });
+
+    it('checks a sort key with many possible values quickly', () => {
+      const flags = Array.from({ length: 30 }, (_, i) => `f${i}`);
+      const entity = {
+        attributes: { id, ...Object.fromEntries(flags.map((name) => [name, { type: 'boolean' }])) },
+        key: { PK: 'X#{id}', SK: flags.map((name) => `{${name}}`).join('#') },
+        indexes: {},
+      };
+      expect(define({ index: 'key', between: ['false', 'true'] }, 'q', entity)).not.toThrow();
+      expect(define({ index: 'key', between: ['g', 's'] }, 'q', entity)).toThrow('can never match');
     });
 
     it('rejects a bad index, name or combination of conditions', () => {
