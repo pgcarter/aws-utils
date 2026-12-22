@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { DeleteItemCommand, type DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   createDynamoClient,
   defineEntity,
   type DynamoClient,
-  type EntityAttrs,
-} from '@bm8/aws-dynamodb';
+  isConditionFailure,
+  type StoredRow,
+} from '@bm8/aws-dynamodb/next';
 import { MigrationLockedError } from './errors.js';
 import { DEFAULT_ACTOR, LEDGER_PK, type LedgerActor } from './ledger.js';
 import type { MigrationLogger } from './logger.js';
@@ -13,14 +14,18 @@ import type { MigrationLogger } from './logger.js';
 /** The single sort key the lock row occupies within the `DB_MIGRATE` partition. */
 export const LOCK_SK = 'LOCK' as const;
 
-const lockEntity = defineEntity<{
-  actor: string; // the actor id that holds the lock
-  acquiredAt: string; // ISO timestamp the lock was taken
-  runId: string; // unique per run; release is conditional on it still matching
-}>()('DB_MIGRATE_LOCK', {
-  keys: { PK: LEDGER_PK, SK: LOCK_SK },
-  audit: false,
+const lockEntity = defineEntity('DB_MIGRATE_LOCK', {
   description: 'The migration lock, present while a run is in progress',
+  attributes: {
+    /** The actor id that holds the lock. */
+    actor: { type: 'string' },
+    /** ISO timestamp the lock was taken. */
+    acquiredAt: { type: 'string' },
+    /** Unique per run; release is conditional on it still matching. */
+    runId: { type: 'string' },
+  },
+  key: { PK: LEDGER_PK, SK: LOCK_SK },
+  audit: false,
 });
 
 /**
@@ -30,7 +35,7 @@ const lockEntity = defineEntity<{
  * unique to the run that took it, so a run only ever releases its own lock. Its own `type`
  * discriminator (`DB_MIGRATE_LOCK`) lets `readLedger` tell it apart from ledger rows.
  */
-export type LockAttrs = EntityAttrs<typeof lockEntity>;
+export type LockAttrs = StoredRow<typeof lockEntity, LedgerActor>;
 
 const lockEntities = { lock: lockEntity };
 
@@ -53,8 +58,8 @@ export const createLockClient = (
   });
 
 /**
- * Take the lock with a conditional create (`attribute_not_exists`). If another
- * run already holds it the conditional write fails, and this rejects with
+ * Take the lock with `create`, which fails if the row already exists. If another
+ * run holds it, this rejects with
  * {@link MigrationLockedError} reporting the current holder — never overwriting
  * the standing lock.
  *
@@ -68,12 +73,12 @@ export const acquireLock = async (
 ): Promise<string> => {
   const runId = randomUUID();
   try {
-    await client.lock.put({ PK: LEDGER_PK, SK: LOCK_SK, actor: actorId, acquiredAt, runId });
+    await client.lock.create({ actor: actorId, acquiredAt, runId });
     return runId;
   } catch (error) {
-    if (error instanceof Error && error.name === 'ConditionalCheckFailedException') {
+    if (isConditionFailure(error)) {
       // Best-effort read of who holds it, to make the error actionable.
-      const held = await client.lock.get({ PK: LEDGER_PK, SK: LOCK_SK });
+      const held = await client.lock.get({});
       throw new MigrationLockedError(held?.actor, held?.acquiredAt);
     }
     throw error;
@@ -91,35 +96,21 @@ export const acquireLock = async (
  * Any other failure (throttling, network) propagates to the caller.
  */
 export const releaseLock = async (
-  dynamoClient: DynamoDBClient,
-  tableName: string,
+  client: LockClient,
   runId: string,
   logger: MigrationLogger,
 ): Promise<void> => {
-  try {
-    await dynamoClient.send(
-      new DeleteItemCommand({
-        TableName: tableName,
-        Key: { PK: { S: LEDGER_PK }, SK: { S: LOCK_SK } },
-        ConditionExpression: 'runId = :runId',
-        ExpressionAttributeValues: { ':runId': { S: runId } },
-        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
-      }),
-    );
-  } catch (error) {
-    if (error instanceof Error && error.name === 'ConditionalCheckFailedException') {
-      const current = (error as { Item?: Record<string, { S?: string }> }).Item;
-      logger.warn(
-        current
-          ? `Migration lock is now held by another run (${current.actor?.S ?? 'unknown'}` +
-              `${current.acquiredAt?.S ? ` since ${current.acquiredAt.S}` : ''}); ` +
-              `it was force-unlocked during this run. Leaving it in place.`
-          : `Migration lock was already cleared (force-unlocked during this run); nothing to release.`,
-      );
-      return;
-    }
-    throw error;
-  }
+  const released = await client.lock.delete({}, { where: { equals: { runId } } });
+  if (released) return;
+  // Only to name the holder, so a failed read must not look like a failed release:
+  // that error advises `unlock --force`, which would clear the other run's lock.
+  const current = await client.lock.get({}, { consistent: true }).catch(() => undefined);
+  logger.warn(
+    current
+      ? `Migration lock is now held by another run (${current.actor} since ${current.acquiredAt}); ` +
+          `it was force-unlocked during this run. Leaving it in place.`
+      : `Migration lock no longer belongs to this run (force-unlocked during this run); nothing to release.`,
+  );
 };
 
 export interface ForceUnlockOptions {
@@ -140,6 +131,6 @@ export interface ForceUnlockOptions {
 export const forceUnlock = async (options: ForceUnlockOptions): Promise<boolean> => {
   const { tableName, dynamoClient, actor = DEFAULT_ACTOR } = options;
   const client = createLockClient(tableName, dynamoClient, actor);
-  const removed = await client.lock.delete({ PK: LEDGER_PK, SK: LOCK_SK });
+  const removed = await client.lock.delete({});
   return removed !== undefined;
 };

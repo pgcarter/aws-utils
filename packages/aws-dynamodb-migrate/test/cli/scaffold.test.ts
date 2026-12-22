@@ -55,4 +55,11 @@ describe('scaffoldMigration', () => {
     expect(contents).toContain('idempotent');
     expect(contents).toContain('backfill user status');
   });
+
+  it('shows a named query read by the page', () => {
+    const { contents } = scaffoldMigration('backfill user status', NOW);
+    expect(contents).toContain('db.<entity>.<query>.page(');
+    expect(contents).toContain('while (after)');
+    expect(contents).not.toContain('pagedQuery');
+  });
 });

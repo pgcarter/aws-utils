@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DeleteItemCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DeleteCommand,
   DynamoDBDocumentClient,
@@ -108,7 +110,7 @@ const seedApplied = async (id: string, name: string) => {
       Item: {
         PK: 'DB_MIGRATE',
         SK: id,
-        type: 'DB_MIGRATE', // pagedQuery filters on this discriminator
+        type: 'DB_MIGRATE', // readLedger filters on this discriminator
         name,
         checksum: 'seeded',
         status: 'applied',
@@ -133,6 +135,21 @@ const seedFailed = async (id: string, name: string, error: string) => {
       },
     }),
   );
+};
+
+/** Make every request for an operation fail, until the returned function is called. */
+const failRequests = (operation: string, message: string) => {
+  const name = `fail${operation}`;
+  rawClient.middlewareStack.add(
+    (next, context) => async (args) => {
+      if (context.commandName === `${operation}Command`) throw new Error(message);
+      return next(args);
+    },
+    { step: 'build', name },
+  );
+  return () => {
+    rawClient.middlewareStack.remove(name);
+  };
 };
 
 beforeAll(() => {
@@ -161,8 +178,8 @@ afterAll(() => {
 
 describe('runMigrations', () => {
   it('applies pending migrations in order, records the ledger, and mutates data', async () => {
-    await db.user.put(makeUser({ PK: 'USER#a', SK: 'USER#a', name: 'Ann' }));
-    await db.user.put(makeUser({ PK: 'USER#b', SK: 'USER#b', name: 'Bob' }));
+    await db.user.create(makeUser('a', 'Ann'));
+    await db.user.create(makeUser('b', 'Bob'));
 
     const result = await runMigrations({
       client: db,
@@ -175,8 +192,8 @@ describe('runMigrations', () => {
     expect(result).toEqual({ applied: [BACKFILL_ID, CAPITALIZE_ID], skipped: [] });
 
     // Data was transformed: backfill set status, then capitalize upper-cased it.
-    const ann = await db.user.get({ PK: 'USER#a', SK: 'USER#a' });
-    const bob = await db.user.get({ PK: 'USER#b', SK: 'USER#b' });
+    const ann = await db.user.get({ userId: 'a' });
+    const bob = await db.user.get({ userId: 'b' });
     expect(ann?.status).toBe('ACTIVE');
     expect(bob?.status).toBe('ACTIVE');
 
@@ -193,10 +210,10 @@ describe('runMigrations', () => {
   });
 
   it('skips already-applied migrations on a re-run and mutates nothing new', async () => {
-    await db.user.put(makeUser({ PK: 'USER#c', SK: 'USER#c', name: 'Cara' }));
+    await db.user.create(makeUser('c', 'Cara'));
 
     await runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir });
-    const afterFirst = await db.user.get({ PK: 'USER#c', SK: 'USER#c' });
+    const afterFirst = await db.user.get({ userId: 'c' });
 
     const result = await runMigrations({
       client: db,
@@ -207,16 +224,80 @@ describe('runMigrations', () => {
 
     expect(result).toEqual({ applied: [], skipped: [BACKFILL_ID, CAPITALIZE_ID] });
 
-    const afterSecond = await db.user.get({ PK: 'USER#c', SK: 'USER#c' });
+    const afterSecond = await db.user.get({ userId: 'c' });
     expect(afterSecond).toEqual(afterFirst);
   });
 
   it('keeps ledger rows out of users’ entity queries via the type discriminator', async () => {
-    await db.user.put(makeUser({ PK: 'USER#d', SK: 'USER#d', name: 'Dee' }));
+    await db.user.create(makeUser('d', 'Dee'));
     await runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir });
 
-    const users = await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS' });
+    const users = await db.user.all();
     expect(users.every((u) => u.type === 'USER')).toBe(true);
+  });
+
+  it('stores the whole ledger row, including its migrationId', async () => {
+    await runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir, actor: { id: 'ci' } });
+
+    expect(await readLedgerRow(BACKFILL_ID)).toEqual({
+      PK: 'DB_MIGRATE',
+      SK: BACKFILL_ID,
+      type: 'DB_MIGRATE',
+      migrationId: BACKFILL_ID,
+      name: '20260101T0000__backfill-user-status.ts',
+      checksum: expect.stringMatching(/^[0-9a-f]{64}$/),
+      status: 'applied',
+      createdAt: NOW,
+      createdBy: { id: 'ci' },
+      modifiedAt: NOW,
+      modifiedBy: { id: 'ci' },
+    });
+  });
+
+  // Up to 0.4.0, a ledger row's id was only in its sort key.
+  describe('a ledger written by 0.4.0', () => {
+    const seedOldRow = (id: string, attributes: Record<string, string>) =>
+      doc.send(
+        new PutCommand({
+          TableName: tableName,
+          Item: {
+            PK: 'DB_MIGRATE',
+            SK: id,
+            type: 'DB_MIGRATE',
+            createdAt: '2026-01-05T00:00:00.000Z',
+            createdBy: { id: 'dynamodb-migrate' },
+            modifiedAt: '2026-01-05T00:00:00.000Z',
+            modifiedBy: { id: 'dynamodb-migrate' },
+            ...attributes,
+          },
+        }),
+      );
+
+    it("doesn't run its migrations again, and still checks their source", async () => {
+      const name = '20260101T0000__backfill-user-status.ts';
+      const checksum = createHash('sha256').update(readFileSync(resolve(migrationsDir, name))).digest('hex');
+      await seedOldRow(BACKFILL_ID, { name, checksum, status: 'applied' });
+      const before = await readLedgerRow(BACKFILL_ID);
+
+      const options = { client: db, tableName, dynamoClient: rawClient, migrationsDir };
+      const result = await runMigrations({ ...options, onChecksumMismatch: 'fail' });
+
+      expect(result).toEqual({ applied: [CAPITALIZE_ID], skipped: [BACKFILL_ID] });
+      expect(await readLedgerRow(BACKFILL_ID)).toEqual(before);
+    });
+
+    it('can have a failed row reported and repaired', async () => {
+      await seedOldRow(BOOM_ID, { name: BOOM_NAME, checksum: 'old', status: 'failed', error: 'kaboom' });
+
+      const options = { tableName, dynamoClient: rawClient };
+      const report = await status({ ...options, migrationsDir: failingDir });
+      expect(report.migrations).toContainEqual({ id: BOOM_ID, name: BOOM_NAME, state: 'failed', error: 'kaboom' });
+
+      await repair({ ...options, id: BOOM_ID, mode: 'resolve' });
+      const row = await readLedgerRow(BOOM_ID);
+      expect(row).toMatchObject({ status: 'applied', checksum: 'old' });
+      expect(row).not.toHaveProperty('error');
+    });
   });
 
   describe('strict order', () => {
@@ -261,7 +342,7 @@ describe('runMigrations', () => {
       runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir: failingDir });
 
     it('writes a failed row, halts the line, and rejects with MigrationFailedError', async () => {
-      await db.user.put(makeUser({ PK: 'USER#f1', SK: 'USER#f1', name: 'Fay' }));
+      await db.user.create(makeUser('f1', 'Fay'));
 
       const pending = run();
       await expect(pending).rejects.toBeInstanceOf(MigrationFailedError);
@@ -281,7 +362,7 @@ describe('runMigrations', () => {
       expect(await readLedgerRow(AFTER_ID)).toBeUndefined();
 
       // The migration after boom did not touch data.
-      const fay = await db.user.get({ PK: 'USER#f1', SK: 'USER#f1' });
+      const fay = await db.user.get({ userId: 'f1' });
       expect(fay?.okMark).toBe('ok');
       expect(fay?.afterMark).toBeUndefined();
     });
@@ -301,7 +382,7 @@ describe('runMigrations', () => {
     });
 
     it('repair-retry deletes the failed row so the migration is re-attempted', async () => {
-      await db.user.put(makeUser({ PK: 'USER#r1', SK: 'USER#r1', name: 'Rey' }));
+      await db.user.create(makeUser('r1', 'Rey'));
       await run().catch(() => {});
       expect(await readLedgerRow(BOOM_ID)).toMatchObject({ status: 'failed' });
 
@@ -314,7 +395,7 @@ describe('runMigrations', () => {
     });
 
     it('repair-resolve marks it applied so the line continues past it', async () => {
-      await db.user.put(makeUser({ PK: 'USER#r2', SK: 'USER#r2', name: 'Rez' }));
+      await db.user.create(makeUser('r2', 'Rez'));
       await run().catch(() => {});
 
       await repair({ tableName, dynamoClient: rawClient, id: BOOM_ID, mode: 'resolve' });
@@ -326,7 +407,7 @@ describe('runMigrations', () => {
       expect(result.skipped).toEqual([OK_ID, BOOM_ID]);
       expect(await readLedgerRow(AFTER_ID)).toMatchObject({ status: 'applied' });
 
-      const rez = await db.user.get({ PK: 'USER#r2', SK: 'USER#r2' });
+      const rez = await db.user.get({ userId: 'r2' });
       expect(rez?.afterMark).toBe('after');
     });
 
@@ -345,7 +426,7 @@ describe('runMigrations', () => {
     const CAPITALIZE_NAME = '20260102T0000__capitalize-status.ts';
 
     it('reports what would run, in order, without writing the ledger, data, or lock', async () => {
-      await db.user.put(makeUser({ PK: 'USER#dr1', SK: 'USER#dr1', name: 'Dot' }));
+      await db.user.create(makeUser('dr1', 'Dot'));
 
       const result = await runMigrations({
         client: db,
@@ -362,7 +443,7 @@ describe('runMigrations', () => {
       expect(await readLedgerRow(BACKFILL_ID)).toBeUndefined();
       expect(await readLedgerRow(CAPITALIZE_ID)).toBeUndefined();
       // Data untouched: the backfill migration would have set a status.
-      const dot = await db.user.get({ PK: 'USER#dr1', SK: 'USER#dr1' });
+      const dot = await db.user.get({ userId: 'dr1' });
       expect(dot?.status).toBeUndefined();
       // No lock acquired (and so none left behind).
       expect(await readLockRow()).toBeUndefined();
@@ -399,7 +480,7 @@ describe('runMigrations', () => {
     });
 
     it('reports progress for applied and skipped migrations through the injected logger', async () => {
-      await db.user.put(makeUser({ PK: 'USER#lg1', SK: 'USER#lg1', name: 'Gus' }));
+      await db.user.create(makeUser('lg1', 'Gus'));
 
       const info: string[] = [];
       const warn: string[] = [];
@@ -441,7 +522,7 @@ describe('runMigrations', () => {
     const BACKFILL_NAME = '20260101T0000__backfill-user-status.ts';
 
     it('warns and proceeds when an applied migration was edited (default)', async () => {
-      await db.user.put(makeUser({ PK: 'USER#cs1', SK: 'USER#cs1', name: 'Cyn' }));
+      await db.user.create(makeUser('cs1', 'Cyn'));
       // Applied with a checksum that cannot match the real file → simulates an edit.
       await seedApplied(BACKFILL_ID, BACKFILL_NAME);
 
@@ -463,7 +544,7 @@ describe('runMigrations', () => {
     });
 
     it('rejects with ChecksumMismatchError under onChecksumMismatch: "fail"', async () => {
-      await db.user.put(makeUser({ PK: 'USER#cs2', SK: 'USER#cs2', name: 'Cob' }));
+      await db.user.create(makeUser('cs2', 'Cob'));
       await seedApplied(BACKFILL_ID, BACKFILL_NAME);
 
       const pending = runMigrations({
@@ -486,7 +567,7 @@ describe('runMigrations', () => {
     });
 
     it('does not warn or throw for an unchanged applied migration', async () => {
-      await db.user.put(makeUser({ PK: 'USER#cs3', SK: 'USER#cs3', name: 'Cleo' }));
+      await db.user.create(makeUser('cs3', 'Cleo'));
 
       // First run records real checksums from the on-disk sources.
       await runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir });
@@ -511,7 +592,7 @@ describe('runMigrations', () => {
 
   describe('concurrency lock', () => {
     it('rejects with MigrationLockedError when another run holds the lock', async () => {
-      await db.user.put(makeUser({ PK: 'USER#l1', SK: 'USER#l1', name: 'Lou' }));
+      await db.user.create(makeUser('l1', 'Lou'));
       await seedLock('other-run');
 
       const pending = runMigrations({
@@ -532,7 +613,7 @@ describe('runMigrations', () => {
     });
 
     it('releases the lock after a clean run, so a second run proceeds', async () => {
-      await db.user.put(makeUser({ PK: 'USER#l2', SK: 'USER#l2', name: 'Liz' }));
+      await db.user.create(makeUser('l2', 'Liz'));
 
       const first = await runMigrations({
         client: db,
@@ -554,7 +635,7 @@ describe('runMigrations', () => {
     });
 
     it('releases the lock after a failed migration', async () => {
-      await db.user.put(makeUser({ PK: 'USER#l3', SK: 'USER#l3', name: 'Len' }));
+      await db.user.create(makeUser('l3', 'Len'));
 
       await expect(
         runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir: failingDir }),
@@ -565,7 +646,7 @@ describe('runMigrations', () => {
     });
 
     it('force-unlock clears a stale lock so a subsequent run proceeds', async () => {
-      await db.user.put(makeUser({ PK: 'USER#l4', SK: 'USER#l4', name: 'Mae' }));
+      await db.user.create(makeUser('l4', 'Mae'));
       await seedLock('crashed-run');
 
       const cleared = await forceUnlock({ tableName, dynamoClient: rawClient });
@@ -602,7 +683,7 @@ describe('runMigrations', () => {
         const runId = await acquireLock(lock, 'run-a', NOW);
         const { warn, logger } = captureWarn();
 
-        await releaseLock(rawClient, tableName, runId, logger);
+        await releaseLock(lock, runId, logger);
 
         expect(await readLockRow()).toBeUndefined();
         expect(warn).toEqual([]);
@@ -619,11 +700,29 @@ describe('runMigrations', () => {
 
         // A finishes late and releases.
         const { warn, logger } = captureWarn();
-        await expect(releaseLock(rawClient, tableName, runA, logger)).resolves.toBeUndefined();
+        await expect(releaseLock(lockA, runA, logger)).resolves.toBeUndefined();
 
         expect(await readLockRow()).toMatchObject({ actor: 'run-b', runId: runB });
         expect(warn).toHaveLength(1);
         expect(warn[0]).toContain('run-b');
+        expect(warn[0]).toContain(NOW);
+      });
+
+      it("still warns, without failing the run, if the new holder can't be read", async () => {
+        const lockA = createLockClient(tableName, rawClient, { id: 'run-a' });
+        const runA = await acquireLock(lockA, 'run-a', NOW);
+        await forceUnlock({ tableName, dynamoClient: rawClient });
+        await seedLock('run-b');
+
+        const { warn, logger } = captureWarn();
+        const restore = failRequests('GetItem', 'simulated throttle on read');
+        try {
+          await releaseLock(lockA, runA, logger);
+        } finally {
+          restore();
+        }
+        expect(warn).toHaveLength(1);
+        expect(await readLockRow()).toMatchObject({ actor: 'run-b' });
       });
 
       it('warns without throwing when its lock was force-cleared and not re-taken', async () => {
@@ -632,27 +731,19 @@ describe('runMigrations', () => {
         await forceUnlock({ tableName, dynamoClient: rawClient });
 
         const { warn, logger } = captureWarn();
-        await expect(releaseLock(rawClient, tableName, runId, logger)).resolves.toBeUndefined();
+        await expect(releaseLock(lock, runId, logger)).resolves.toBeUndefined();
         expect(warn).toHaveLength(1);
       });
     });
 
     describe('release failure (#30)', () => {
-      /** Make every low-level DeleteItem (the lock release) fail; everything else passes through. */
-      const failLockRelease = () => {
-        const original = rawClient.send.bind(rawClient);
-        return vi.spyOn(rawClient, 'send').mockImplementation(((command: unknown, ...rest: unknown[]) => {
-          if (command instanceof DeleteItemCommand) {
-            return Promise.reject(new Error('simulated throttle on release'));
-          }
-          return (original as (...a: unknown[]) => unknown)(command, ...rest);
-        }) as typeof rawClient.send);
-      };
+      /** Make every DeleteItem (the lock release) fail; everything else passes through. */
+      const failLockRelease = () => failRequests('DeleteItem', 'simulated throttle on release');
 
       it('rejects with the original MigrationFailedError when release also fails, and logs the release failure', async () => {
-        await db.user.put(makeUser({ PK: 'USER#rel1', SK: 'USER#rel1', name: 'Rae' }));
+        await db.user.create(makeUser('rel1', 'Rae'));
         const warn: string[] = [];
-        const spy = failLockRelease();
+        const restore = failLockRelease();
         try {
           const pending = runMigrations({
             client: db,
@@ -663,7 +754,7 @@ describe('runMigrations', () => {
           });
           await expect(pending).rejects.toBeInstanceOf(MigrationFailedError);
         } finally {
-          spy.mockRestore();
+          restore();
         }
         expect(warn.some((m) => m.includes('simulated throttle') && m.includes('unlock --force'))).toBe(
           true,
@@ -671,15 +762,15 @@ describe('runMigrations', () => {
       });
 
       it('rejects with LockReleaseError naming unlock --force when release fails after a clean run', async () => {
-        await db.user.put(makeUser({ PK: 'USER#rel2', SK: 'USER#rel2', name: 'Roy' }));
-        const spy = failLockRelease();
+        await db.user.create(makeUser('rel2', 'Roy'));
+        const restore = failLockRelease();
         let caught: unknown;
         try {
           await runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir });
         } catch (error) {
           caught = error;
         } finally {
-          spy.mockRestore();
+          restore();
         }
         expect(caught).toBeInstanceOf(LockReleaseError);
         expect((caught as LockReleaseError).message).toContain('unlock --force');

@@ -3,8 +3,8 @@ import {
   createDynamoClient,
   defineEntity,
   type DynamoClient,
-  type EntityAttrs,
-} from '@bm8/aws-dynamodb';
+  type StoredRow,
+} from '@bm8/aws-dynamodb/next';
 
 /** The partition every ledger row (and the lock) lives in, within the user's table. */
 export const LEDGER_PK = 'DB_MIGRATE' as const;
@@ -18,15 +18,21 @@ export type LedgerActor = { id: string };
 /** Default actor when the caller does not supply one. */
 export const DEFAULT_ACTOR: LedgerActor = { id: 'dynamodb-migrate' };
 
-const ledgerEntity = defineEntity<{
-  name: string; // the human filename
-  checksum: string; // hash of the migration's source bytes at apply time
-  status: LedgerStatus;
-  error?: string; // failure message, recorded only on a `failed` row
-}>()(LEDGER_PK, {
-  // SK is the migration id (timestamp prefix).
-  keys: { PK: LEDGER_PK, SK: '{_migrationId}' },
+const ledgerEntity = defineEntity(LEDGER_PK, {
   description: 'A migration applied to this table',
+  attributes: {
+    /** The timestamp prefix. Rows written by 0.4.0 or earlier have it only in their key; reads fill it in. */
+    migrationId: { type: 'string' },
+    /** The human filename. */
+    name: { type: 'string' },
+    /** Hash of the migration's source bytes at apply time. */
+    checksum: { type: 'string' },
+    status: { type: { oneOf: ['applied', 'failed'] } },
+    /** Failure message, recorded only on a `failed` row. */
+    error: { type: 'string', optional: true },
+  },
+  key: { PK: LEDGER_PK, SK: '{migrationId}' },
+  queries: { all: { index: 'key' } },
 });
 
 /**
@@ -34,7 +40,7 @@ const ledgerEntity = defineEntity<{
  * Lives in the target table's `DB_MIGRATE` partition, alongside the lock row;
  * read it with {@link readLedger}, which separates the two by `type`.
  */
-export type LedgerAttrs = EntityAttrs<typeof ledgerEntity>;
+export type LedgerAttrs = StoredRow<typeof ledgerEntity, LedgerActor>;
 
 const ledgerEntities = { ledger: ledgerEntity };
 
@@ -59,8 +65,8 @@ export const createLedgerClient = (
   });
 
 /**
- * Every ledger row in the `DB_MIGRATE` partition. `pagedQuery` applies no type
- * filter, and the lock row shares this partition, so rows are kept by `type`.
+ * Every ledger row in the `DB_MIGRATE` partition, in id order. A query applies no
+ * type filter, and the lock row shares this partition, so rows are kept by `type`.
  */
-export const readLedger = async (ledger: LedgerClient) =>
-  (await ledger.ledger.pagedQuery({ pk: LEDGER_PK })).filter((row) => row.type === LEDGER_PK);
+export const readLedger = async (ledger: LedgerClient): Promise<LedgerAttrs[]> =>
+  (await ledger.ledger.all()).filter((row) => row.type === LEDGER_PK);

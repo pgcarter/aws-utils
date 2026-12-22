@@ -5,7 +5,7 @@ Flyway-style **data** migrations for DynamoDB: ordered, run-once transformations
 ## What it is (and isn't)
 
 - A **migration** is a one-time, ordered transformation of item *data*, authored as a TypeScript module exporting `up`. It is **never** a change to table/index *structure* — that stays in CDK/CloudFormation.
-- Reaches data **only** through indexed `pagedQuery` calls on the typed `@bm8/aws-dynamodb` client. **No `Scan`, no raw-SDK escape hatch** ([ADR-0001](./docs/adr/0001-indexed-queries-only-no-scan.md)). An entity unreachable by an index is unreachable by a migration, by design.
+- Reaches data **only** through entities' named queries on the typed `@bm8/aws-dynamodb` client. **No `Scan`, no raw-SDK escape hatch** ([ADR-0001](./docs/adr/0001-indexed-queries-only-no-scan.md)). An entity unreachable by an index is unreachable by a migration, by design.
 - **Forward-only.** Modules export `up` and nothing else; there is no `down`. A wrong migration is fixed by shipping a new one.
 
 ## Authoring a migration
@@ -13,18 +13,22 @@ Flyway-style **data** migrations for DynamoDB: ordered, run-once transformations
 ```ts
 // migrations/20260613T1430__backfill-user-status.ts
 export const up = async ({ db }) => {
-  const users = await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS' });
-  for (const u of users) {
-    if (u.status === undefined) {
-      await db.user.update({ PK: u.PK, SK: u.SK }, { status: 'active' });
+  let after;
+  do {
+    const { items, next } = await db.user.all.page({}, { limit: 100, after });
+    for (const u of items) {
+      if (u.status === undefined) {
+        await db.user.update({ userId: u.userId }, { status: 'active' });
+      }
     }
-  }
+    after = next;
+  } while (after);
 };
 ```
 
 - **Filename is the source of truth** for identity and order: `<timestamp>__<description>.ts`, e.g. `20260613T1430__backfill-user-status.ts`. Timestamp prefix → collision-free across branches, naturally ordered.
 - **`export const up`** (named, not default) — leaves room for future per-migration metadata exports without a breaking change.
-- `up` receives **`{ db }`** only — the user's `createDynamoClient` instance. Bulk changes are **per-item `db.entity.update(...)` loops** over `pagedQuery` results (keeps audit fields + `type` safety; no `BatchWrite` reimplementation).
+- `up` receives **`{ db }`** only — the user's `createDynamoClient` instance. Bulk changes are **per-item `db.entity.update(...)` loops** over a named query's results, read with `.page()` if the partition may be large (keeps audit fields + `type` safety; no `BatchWrite` reimplementation).
 - **`up` MUST be idempotent.** A failed run is retried *from the top*, re-processing already-transformed items, so re-applying an item must be a no-op. This is a documented, load-bearing contract the framework cannot enforce.
 
 ## The ledger
@@ -32,14 +36,20 @@ export const up = async ({ db }) => {
 A run is made ordered and run-once by the **ledger**: items in the target table's `DB_MIGRATE` partition, modelled as an internal `@bm8/aws-dynamodb` entity (dogfoods the typed client; audit fields record who ran each migration, when).
 
 ```ts
-type LedgerAttrs = {
-  PK: 'DB_MIGRATE';
-  SK: `<timestamp>`;            // the migration id
-  name: string;                // human filename
-  checksum: string;            // hash of source bytes at apply time
-  status: 'applied' | 'failed';
-};
+defineEntity('DB_MIGRATE', {
+  attributes: {
+    migrationId: { type: 'string' }, // the filename's <timestamp>
+    name: { type: 'string' },        // human filename
+    checksum: { type: 'string' },    // hash of source bytes at apply time
+    status: { type: { oneOf: ['applied', 'failed'] } },
+    error: { type: 'string', optional: true }, // on a failed row
+  },
+  key: { PK: 'DB_MIGRATE', SK: '{migrationId}' },
+  queries: { all: { index: 'key' } },
+});
 ```
+
+Rows written by 0.4.0 or earlier have no `migrationId` attribute. The client fills it in from `SK` when it reads them.
 
 - **Same table** as application data (single-table). The `type` discriminator keeps ledger rows out of users' entity queries.
 - **Discovery / pending set:** read `migrationsDir`, sort by filename; pending = on disk − ledger.
@@ -58,8 +68,8 @@ No transactions: `up` is a loop of independent writes, so a throw mid-loop leave
 
 ## Concurrency
 
-- Before running, take a **lock**: a single item in the `DB_MIGRATE` partition written with a conditional `attribute_not_exists` check. If the write fails, another run holds it.
-- Released in a `finally`. A dead process leaves a stale lock carrying actor/timestamp, cleared by a human via `unlock --force`.
+- Before running, take a **lock**: a single item in the `DB_MIGRATE` partition written with `create`, which fails if it's already there: another run holds it.
+- Released when the run ends, however it ends, with a delete conditional on the run's own `runId`. A dead process leaves a stale lock carrying actor/timestamp, cleared by a human via `unlock --force`.
 
 ## Programmatic core
 

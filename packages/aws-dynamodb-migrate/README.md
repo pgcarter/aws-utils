@@ -13,7 +13,7 @@ pnpm add @bm8/aws-dynamodb-migrate
 ## What it is — and isn't
 
 - **Data, not schema.** It transforms the *items* already in your table (back-populating a new attribute, re-encoding a value, seeding a new GSI). Table and index *structure* stays in CDK/CloudFormation — this tool never touches it.
-- **Indexed queries only, no `Scan`.** A migration reaches data exclusively through indexed `pagedQuery` calls on your typed client and changes it with per-item `update`s. There is no `Scan`, no raw-SDK escape hatch ([ADR-0001](./docs/adr/0001-indexed-queries-only-no-scan.md)).
+- **Indexed queries only, no `Scan`.** A migration reaches data exclusively through your entities' named queries, on the typed client, and changes it with per-item `update`s. There is no `Scan`, no raw-SDK escape hatch ([ADR-0001](./docs/adr/0001-indexed-queries-only-no-scan.md)).
 - **Forward-only.** Migrations have an `up` and no `down`. DynamoDB data changes cannot be faithfully reversed, so rollback is deliberately absent.
 - **No enumerating index ⇒ unreachable, by design.** If an entity has no GSI partition that enumerates its items, a migration cannot find them — and that is intentional, not a gap. Model a "list-all-of-type" index before relying on this tool, rather than reaching for a `Scan`.
 
@@ -26,13 +26,19 @@ A migration is a file named `<timestamp>__<description>.ts` exporting a named `u
 //
 // IMPORTANT: `up` MUST be idempotent (see below).
 export const up = async ({ db }) => {
-  const users = await db.user.pagedQuery({ index: 'GSI1', pk: 'USERS' });
-  for (const user of users) {
-    if (user.status !== undefined) continue; // already migrated → no-op
-    await db.user.update({ PK: user.PK, SK: user.SK }, { status: 'active' });
-  }
+  let after;
+  do {
+    const { items, next } = await db.user.all.page({}, { limit: 100, after });
+    for (const user of items) {
+      if (user.status !== undefined) continue; // already migrated → no-op
+      await db.user.update({ userId: user.userId }, { status: 'active' });
+    }
+    after = next;
+  } while (after);
 };
 ```
+
+Here `all` is a named query on the `user` entity: `queries: { all: { index: 'GSI1' } }`. `.page()` reads a large partition a page at a time; for a small one, `await db.user.all()` returns every item, and throws if there are more than 10,000.
 
 - **Filename is identity and ordering.** The `<timestamp>` prefix (`YYYYMMDDThhmmss`, UTC) is the migration's id and sort key. Use `new <description>` to scaffold it rather than hand-typing a timestamp that could break ordering. `new` never reuses an id already in the directory (it steps forward a second) and never overwrites a file. If two files ever do share an id, discovery throws `DuplicateMigrationIdError` before anything runs. Older minute-level ids (`YYYYMMDDThhmm`) remain valid and sort correctly among seconds-level ones.
 - **`up({ db })`.** `db` is your `createDynamoClient` instance, forwarded unchanged — full type-safety and automatic audit fields. It's a named export (not `default`), leaving room for future per-migration metadata exports.
@@ -46,11 +52,15 @@ The CLI reads `dynamodb-migrate.config.{ts,js,mjs}` from the working directory (
 
 ```ts
 // dynamodb-migrate.config.ts
-import { createDynamoClient } from '@bm8/aws-dynamodb';
+import { createDynamoClient } from '@bm8/aws-dynamodb/next';
 import { entities } from './src/entities';
 
 export default {
-  client: createDynamoClient({ tableName: 'my-table', entities }),
+  client: createDynamoClient({
+    tableName: 'my-table',
+    entities,
+    getActor: () => ({ id: 'migrations' }), // recorded in your items' audit fields
+  }),
   tableName: 'my-table',
   migrationsDir: './migrations', // resolved relative to this config file
   // actor: 'ci-deploy',         // optional; defaults to <username>@<hostname>
@@ -128,8 +138,8 @@ A lock-release failure never masks a run that already failed: the release error 
 
 ## Operations
 
-- **Ledger.** Every applied/failed migration is recorded as a row in your table's `DB_MIGRATE` partition (a `name`, a `checksum` of the source at apply time, and a `status`). It's modelled as an internal `@bm8/aws-dynamodb` entity, so its `type` discriminator keeps ledger rows out of your own entity queries — no extra infrastructure.
-- **Lock.** Before applying anything, a single lock item is taken in the `DB_MIGRATE` partition via a conditional `attribute_not_exists` write and released on every exit — so it clears after a clean run, a failed migration, and an out-of-order reject alike. A concurrent run throws `MigrationLockedError` rather than risk a double-apply. The lock row carries a `runId` unique to the run that took it, and release is conditional on that `runId`: a run whose lock was force-cleared (and perhaps re-taken by a newer run) never deletes a lock it does not own — it leaves it in place and logs a warning.
+- **Ledger.** Every applied/failed migration is recorded as a row in your table's `DB_MIGRATE` partition (its `migrationId`, a `name`, a `checksum` of the source at apply time, and a `status`). It's modelled as an internal `@bm8/aws-dynamodb` entity, so its `type` discriminator keeps ledger rows out of your own entity queries — no extra infrastructure.
+- **Lock.** Before applying anything, a single lock item is taken in the `DB_MIGRATE` partition with a `create`, which fails if one is already there, and released on every exit — so it clears after a clean run, a failed migration, and an out-of-order reject alike. A concurrent run throws `MigrationLockedError` rather than risk a double-apply. The lock row carries a `runId` unique to the run that took it, and release is conditional on that `runId`: a run whose lock was force-cleared (and perhaps re-taken by a newer run) never deletes a lock it does not own — it leaves it in place and logs a warning.
 - **Failure & repair.** No transactions: an `up` is a loop of independent writes, so a throw mid-loop leaves partial permanent writes. On failure the tool writes a `failed` ledger row and halts the whole line; that row blocks every later run until a human repairs it. `repair <id> --retry` deletes the row (reverts to pending, re-runs from the top — relying on idempotency); `repair <id> --resolve` flips it to applied (skipped forever) after you fix the data by hand. The tool never repairs automatically.
 - **Unlock.** A run that crashed leaves a stale lock; `unlock --force` clears it unconditionally.
 - **Status.** `status` is read-only: it lists every migration (the union of on-disk and ledger ids) as `applied` / `pending` / `failed`, and reports whether the lock is held and by whom.
