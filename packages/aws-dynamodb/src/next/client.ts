@@ -1,6 +1,8 @@
-import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { buildUpdateExpression } from '../updateExpression.js';
+import { type AnyWhere, buildCondition, isConditionFailure, type Where } from './condition.js';
+import { retryConflicts } from './conflicts.js';
 import type { AuditFields, EntityDefinition, KeyTemplates } from './definition.js';
 
 /** An item as stored: its attributes, its entity type and any audit fields. */
@@ -25,25 +27,65 @@ type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never
 /** Attributes to delete from an item, even if the write also sets them. Only optional ones can be. */
 type Remove<D> = readonly OptionalKeys<Row<D>>[];
 
+/**
+ * Amounts to add to numeric attributes, atomically. An absent one counts from
+ * zero. Adding wins over writing the same attribute.
+ */
+type Add<D> =
+  D extends EntityDefinition<string, infer R, string, boolean, infer Counter>
+    ? { [Name in Counter]?: number } & { [Name in Exclude<keyof R, Counter>]?: never }
+    : never;
+
+/** What a write can do besides setting attributes. */
+interface Changes<D> {
+  add?: Add<D>;
+  remove?: Remove<D>;
+}
+
+/** A condition on the stored item. If it fails, or there's no item to change, the write resolves to `undefined`. */
+interface Conditional<D, Actor extends object> {
+  where?: Where<StoredRow<D, Actor>>;
+}
+
+interface Unconditional {
+  where?: undefined;
+}
+
+/** Every write rejects if the stored item is of another entity type, even with `where`. */
 export interface EntityOperations<D extends EntityDefinition, Actor extends object> {
   /** Writes a new item. Fails if one already exists at the same key. */
   create: (row: Row<D>) => Promise<StoredRow<D, Actor>>;
   /** Creates the item, or merges into the one there: omitted attributes are left alone. */
-  upsert: (row: Row<D>, options?: { remove?: Remove<D> }) => Promise<StoredRow<D, Actor>>;
-  /** Changes an existing item. Fails if there isn't one at that key. */
-  update: (
-    key: Key<D>,
-    patch: Patch<D>,
-    options?: { remove?: Remove<D> },
-  ) => Promise<StoredRow<D, Actor>>;
+  upsert: {
+    (row: Row<D>, options?: Changes<D> & Unconditional): Promise<StoredRow<D, Actor>>;
+    (
+      row: Row<D>,
+      options: Changes<D> & Conditional<D, Actor>,
+    ): Promise<StoredRow<D, Actor> | undefined>;
+  };
+  /** Changes an existing item. Without `where`, fails if there isn't one at that key. */
+  update: {
+    (
+      key: Key<D>,
+      patch: Patch<D>,
+      options?: Changes<D> & Unconditional,
+    ): Promise<StoredRow<D, Actor>>;
+    (
+      key: Key<D>,
+      patch: Patch<D>,
+      options: Changes<D> & Conditional<D, Actor>,
+    ): Promise<StoredRow<D, Actor> | undefined>;
+  };
   /**
    * Deletes an item and returns it, or `undefined` if there wasn't one. With
-   * `strict` a missing item is an error. An item of another entity type is
-   * never deleted: that always fails.
+   * `strict` a missing item is an error, even with `where`.
    */
   delete: {
-    (key: Key<D>, options: { strict: true }): Promise<StoredRow<D, Actor>>;
-    (key: Key<D>, options?: { strict?: boolean }): Promise<StoredRow<D, Actor> | undefined>;
+    (key: Key<D>, options: { strict: true } & Unconditional): Promise<StoredRow<D, Actor>>;
+    (
+      key: Key<D>,
+      options?: { strict?: boolean } & Conditional<D, Actor>,
+    ): Promise<StoredRow<D, Actor> | undefined>;
   };
   get: (
     key: Key<D>,
@@ -69,14 +111,23 @@ type Values = Record<string, unknown>;
 
 /** What callers can ask of a write besides the attributes to set. */
 interface WriteOptions {
+  add?: Values;
   remove?: readonly string[];
+  where?: AnyWhere;
 }
 
 /** One item's write, with every stored attribute worked out. */
-interface ItemWrite extends WriteOptions {
+interface ItemWrite {
   Key: { PK: string; SK: string };
   set: Values;
-  condition?: string;
+  add?: Values;
+  remove?: readonly string[];
+  condition: ExpressionParts & { ConditionExpression: string };
+}
+
+interface ExpressionParts {
+  ExpressionAttributeNames?: Record<string, string>;
+  ExpressionAttributeValues?: Values;
 }
 
 const PLACEHOLDER = /\{([^}]*)\}/g;
@@ -157,10 +208,61 @@ const indexChanges = (
   return { set, remove };
 };
 
-/** DynamoDB rejects empty expressions, so a write with nothing to change sends none. */
-const updateExpressionIfAny = (...args: Parameters<typeof buildUpdateExpression>) => {
-  const expression = buildUpdateExpression(...args);
-  return expression.UpdateExpression === '' ? {} : expression;
+/** An update and its condition. DynamoDB rejects empty expressions, so with nothing to change only the condition is sent. */
+const withCondition = (
+  { UpdateExpression, ...update }: ExpressionParts & { UpdateExpression: string },
+  condition: ItemWrite['condition'],
+) => ({
+  ...(UpdateExpression === '' ? {} : { UpdateExpression }),
+  ConditionExpression: condition.ConditionExpression,
+  ExpressionAttributeNames: {
+    ...update.ExpressionAttributeNames,
+    ...condition.ExpressionAttributeNames,
+  },
+  ExpressionAttributeValues: {
+    ...update.ExpressionAttributeValues,
+    ...condition.ExpressionAttributeValues,
+  },
+});
+
+/**
+ * Resolves to `undefined` if the write's `where` fails, or if the item is
+ * missing and that's expected. An item of another entity type still rejects.
+ */
+const unlessExpectedFailure = async <T>(
+  entity: EntityDefinition,
+  { where, canBeMissing }: { where?: AnyWhere; canBeMissing: boolean },
+  write: () => Promise<T>,
+): Promise<T | undefined> => {
+  try {
+    return await write();
+  } catch (error) {
+    if (!isConditionFailure(error)) throw error;
+    // The failed condition returns the stored item, if there is one, in DynamoDB's own format.
+    const isExpected = error.Item
+      ? where !== undefined && error.Item.type?.S === entity.type
+      : canBeMissing;
+    if (isExpected) return undefined;
+    throw error;
+  }
+};
+
+/** The amounts to add, refusing any that can't be added to. */
+const additions = (entity: EntityDefinition, add: Values, removed: ReadonlySet<string>): Values => {
+  const keyNames = [entity.key, ...Object.values(entity.indexes)].flatMap(placeholders);
+  const amounts = Object.entries(add).filter(([, amount]) => amount !== undefined);
+  for (const [name] of amounts) {
+    if (!Object.hasOwn(entity.attributes, name) || entity.attributes[name]!.type !== 'number') {
+      throw new Error(`${entity.type}: can't add to "${name}", which is not a number`);
+    }
+    if (keyNames.includes(name)) {
+      throw new Error(`${entity.type}: can't add to "${name}", which is part of a key`);
+    }
+    if (removed.has(name)) {
+      throw new Error(`${entity.type}: can't both add to and remove "${name}"`);
+    }
+  }
+  return Object.fromEntries(amounts);
 };
 
 const assertKeyUnchanged = (entity: EntityDefinition, key: Values, patch: Values) => {
@@ -184,19 +286,18 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
   const doc = DynamoDBDocumentClient.from(client ?? new DynamoDBClient({}));
 
   /** Sets and removes attributes on one item, stamping any audit fields. */
-  const write = async (entity: EntityDefinition, { Key, set, remove, condition }: ItemWrite) => {
+  const write = async (entity: EntityDefinition, { Key, set, add, remove, condition }: ItemWrite) => {
     const audit = entity.audit
       ? { actor: await getActor(), now: new Date().toISOString() }
       : undefined;
-    const { Attributes } = await doc.send(
-      new UpdateCommand({
-        TableName: tableName,
-        Key,
-        ConditionExpression: condition,
-        ...updateExpressionIfAny(set, remove, audit),
-        ReturnValues: 'ALL_NEW',
-      }),
-    );
+    const command = new UpdateCommand({
+      TableName: tableName,
+      Key,
+      ...withCondition(buildUpdateExpression(set, remove, audit, add), condition),
+      ReturnValues: 'ALL_NEW',
+      ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+    });
+    const { Attributes } = await retryConflicts(() => doc.send(command));
     return Attributes;
   };
 
@@ -205,17 +306,22 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
     entity: EntityDefinition,
     key: Values,
     attributes: Values,
-    { remove = [] }: WriteOptions,
+    { add = {}, remove = [] }: WriteOptions,
   ) => {
     const Key = fillKey(entity, entity.key, key);
     const removed = new Set(remove);
+    const added = additions(entity, add, removed);
+    // Adding or removing an attribute wins over writing it, as DynamoDB allows only one.
     const written = Object.fromEntries(
-      Object.entries(declaredAttributes(entity, attributes)).filter(([name]) => !removed.has(name)),
+      Object.entries(declaredAttributes(entity, attributes)).filter(
+        ([name]) => !removed.has(name) && !Object.hasOwn(added, name),
+      ),
     );
     const indexes = indexChanges(entity, { key, written, removed });
     return {
       Key,
       set: { ...written, ...indexes.set },
+      add: added,
       remove: [...removed, ...indexes.remove],
     };
   };
@@ -225,40 +331,40 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
       write(entity, {
         Key: fillKey(entity, entity.key, row),
         set: { ...declaredAttributes(entity, row), ...indexKeys(entity, row), type: entity.type },
-        condition: 'attribute_not_exists(PK)',
+        condition: { ConditionExpression: 'attribute_not_exists(PK)' },
       }),
     upsert: async (row: Values, options: WriteOptions = {}) => {
+      const { where } = options;
       const { set, ...rest } = merge(entity, row, row, options);
-      return write(entity, { ...rest, set: { ...set, type: entity.type } });
+      const condition = buildCondition(entity.type, { where, canCreate: true });
+      return unlessExpectedFailure(entity, { where, canBeMissing: where !== undefined }, () =>
+        write(entity, { ...rest, set: { ...set, type: entity.type }, condition }),
+      );
     },
     update: async (key: Values, patch: Values, options: WriteOptions = {}) => {
+      const { where } = options;
       assertKeyUnchanged(entity, key, patch);
-      return write(entity, {
-        ...merge(entity, key, patch, options),
-        condition: 'attribute_exists(PK)',
-      });
+      const changes = merge(entity, key, patch, options);
+      const condition = buildCondition(entity.type, { where });
+      return unlessExpectedFailure(entity, { where, canBeMissing: where !== undefined }, () =>
+        write(entity, { ...changes, condition }),
+      );
     },
-    delete: async (key: Values, { strict = false }: { strict?: boolean } = {}) => {
-      const Key = fillKey(entity, entity.key, key);
-      try {
-        const { Attributes } = await doc.send(
-          new DeleteCommand({
-            TableName: tableName,
-            Key,
-            ConditionExpression: '#type = :type',
-            ExpressionAttributeNames: { '#type': 'type' },
-            ExpressionAttributeValues: { ':type': entity.type },
-            ReturnValues: 'ALL_OLD',
-            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
-          }),
-        );
+    delete: async (
+      key: Values,
+      { strict = false, where }: { strict?: boolean; where?: AnyWhere } = {},
+    ) => {
+      const command = new DeleteCommand({
+        TableName: tableName,
+        Key: fillKey(entity, entity.key, key),
+        ...buildCondition(entity.type, { where }),
+        ReturnValues: 'ALL_OLD',
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      });
+      return unlessExpectedFailure(entity, { where, canBeMissing: !strict }, async () => {
+        const { Attributes } = await retryConflicts(() => doc.send(command));
         return Attributes;
-      } catch (error) {
-        // The failed condition returns the item, if there is one: it's another entity type's.
-        const isMissing = error instanceof ConditionalCheckFailedException && !error.Item;
-        if (isMissing && !strict) return undefined;
-        throw error;
-      }
+      });
     },
     get: async (key: Values, { consistent }: { consistent?: boolean } = {}) => {
       const { Item } = await doc.send(
