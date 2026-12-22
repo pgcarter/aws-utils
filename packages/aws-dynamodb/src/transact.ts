@@ -3,7 +3,6 @@ import {
   TransactWriteCommand,
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
-import type { AuditPayload } from './updateExpression.js';
 import type { Entities, EntityDefinition } from './definition.js';
 import { retryConflicts } from './failures.js';
 import {
@@ -19,6 +18,7 @@ import {
   type WriteOptions,
 } from './requests.js';
 import type { Changes, Conditional, Key, Patch, Row } from './rows.js';
+import type { AuditPayload } from './updateExpression.js';
 
 declare const operation: unique symbol;
 

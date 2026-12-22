@@ -1,6 +1,6 @@
-import { type AuditPayload, buildUpdateExpression } from './updateExpression.js';
 import { type AnyWhere, buildCondition } from './condition.js';
 import type { EntityDefinition, KeyTemplates } from './definition.js';
+import { type AuditPayload, buildUpdateExpression } from './updateExpression.js';
 
 export type Values = Record<string, unknown>;
 

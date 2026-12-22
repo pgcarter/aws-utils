@@ -5,7 +5,9 @@
 ---
 
 **Breaking:** entities are now defined by runtime attributes, and the client
-builds every key. Stored items don't change, and you don't need a backfill first.
+builds every key. Stored items don't change, but
+**check first that your key templates rebuild your stored keys exactly**: the
+upgrade notes say how, and what to do if they don't.
 
 Follow the
 [upgrade notes](https://github.com/pgcarter/aws-utils/blob/main/packages/aws-dynamodb/README.md#upgrading-from-04),
@@ -26,8 +28,13 @@ and upgrade all three packages together. The design is in
   reads, and retries when a transaction conflicts.
 - `syncMetadata` also publishes attributes and queries, returns what it wrote
   and removed, and takes `prune: false`.
-- `EntityAttrs`, `ResolvedEntity`, `buildUpdateExpression` and the types for keys
-  and expressions are no longer exported. Use `StoredRow` for a row's type.
+- Changing an attribute an index uses needs all of that index's attributes, and
+  throws without them. `update` and `upsert` refuse an item of another entity
+  type, or without a `type`.
+- `where` only sees stored attributes, not ones filled in from an older item's
+  key.
+- `buildUpdateExpression` and several types are no longer exported. Use
+  `StoredRow` for a row's type.
 
 `@bm8/aws-dynamodb-streams`:
 

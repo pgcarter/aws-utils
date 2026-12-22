@@ -59,6 +59,11 @@ describe('defineEntity', () => {
     ).toThrow(/DB_METADATA.*reserved/);
   });
 
+  it('accepts a partition that only starts with DB_METADATA', () => {
+    const near = { PK: 'DB_METADATA#{id}', SK: 'X' } as const;
+    expect(defineEntity('NEAR_MISS', { attributes: { id }, key: near }).key).toEqual(near);
+  });
+
   it.each(['PK', 'SK', 'GSI1PK', 'GSI2SK', 'type', 'createdAt', 'modifiedBy'])(
     'rejects an attribute named %s, which the library manages',
     (name) => {

@@ -16,7 +16,7 @@ The record, stored in the target table under a `DB_MIGRATE` partition, of which 
 _Avoid_: History, schema history, journal
 
 **Lock**:
-A single item in the `DB_MIGRATE` partition, taken via conditional write before a run and released after, that guarantees only one run executes at a time. A dead run leaves a stale Lock that a human clears with `--force-unlock`.
+A single item in the `DB_MIGRATE` partition, taken via conditional write before a run and released after, that guarantees only one run executes at a time. A dead run leaves a stale Lock that a human clears with `unlock --force`.
 
 **Repair**:
 A human-initiated correction of a `failed` Ledger row after investigation. Two modes: *retry* (delete the row so the migration re-runs) and *resolve* (mark it applied so it is skipped). The tool never repairs automatically.

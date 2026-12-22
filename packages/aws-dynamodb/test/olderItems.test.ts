@@ -210,4 +210,26 @@ describe('an item of another entity type in the same partition', () => {
     const stored = await store({ type: 'OLD_ACCOUNT', PK: 'OLD_USER#a3', SK: 'ACCOUNT#google#1' });
     expect(await db.Profile.everything({ userId: 'a3' })).toEqual([stored]);
   });
+
+  it('counts towards a limit', async () => {
+    const stored = await store({ type: 'OLD_ACCOUNT', PK: 'OLD_USER#a5', SK: 'ACCOUNT#google#1' });
+    await db.Profile.create({ userId: 'a5', section: 'PROFILE' });
+    expect(await db.Profile.everything({ userId: 'a5' }, { limit: 1 })).toEqual([stored]);
+  });
+});
+
+describe('an item whose key holds a formatted value', () => {
+  // 0.4.0 let USER#ann@… hold a lowercased copy of an attribute, as the upgrade notes describe.
+  it('is found by an attribute of its own for that value', async () => {
+    const user = defineEntity('OLD_EMAIL', {
+      attributes: { emailKey: string, email: string },
+      key: { PK: 'OLD_EMAIL#{emailKey}', SK: 'USER' },
+      audit: false,
+    });
+    const emails = createDynamoClient({ tableName, entities: { user }, client: rawClient, getActor });
+    const stored = await store({ type: 'OLD_EMAIL', PK: 'OLD_EMAIL#ann@x.com', SK: 'USER', email: 'Ann@x.com' });
+    const row = { ...stored, emailKey: 'ann@x.com' };
+    expect(await emails.user.get({ emailKey: 'ann@x.com' })).toEqual(row);
+    await expect(emails.user.create({ emailKey: 'ann@x.com', email: 'x' })).rejects.toThrow();
+  });
 });

@@ -2,8 +2,8 @@ import type { DiscoveredMigration } from './discovery.js';
 
 /**
  * Thrown when a migration's `up` throws, or when a prior run left a `failed`
- * ledger row that still blocks the line. DynamoDB has no transactions, so an
- * `up` is a loop of independent writes: a throw partway through leaves permanent
+ * ledger row that still blocks the line. It doesn't run in a transaction: an
+ * `up` is a loop of independent writes, so a throw partway through leaves permanent
  * partial writes. On failure the core records a `status: 'failed'` ledger row,
  * halts (no later migration runs), and rejects with this error. A `failed` row
  * blocks every subsequent run until a human repairs it (retry or resolve).
