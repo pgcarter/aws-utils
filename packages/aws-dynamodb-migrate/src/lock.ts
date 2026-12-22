@@ -78,7 +78,7 @@ export const acquireLock = async (
   } catch (error) {
     if (isConditionFailure(error)) {
       // Best-effort read of who holds it, to make the error actionable.
-      const held = await client.lock.get({});
+      const held = await client.lock.get({}).catch(() => undefined);
       throw new MigrationLockedError(held?.actor, held?.acquiredAt);
     }
     throw error;
@@ -93,7 +93,7 @@ export const acquireLock = async (
  * logger rather than throwing: this run's work is done, and the standing lock
  * (if any) belongs to someone else.
  *
- * Any other failure (throttling, network) propagates to the caller.
+ * Any other failure of the delete (throttling, network) propagates to the caller.
  */
 export const releaseLock = async (
   client: LockClient,
@@ -109,7 +109,8 @@ export const releaseLock = async (
     current
       ? `Migration lock is now held by another run (${current.actor} since ${current.acquiredAt}); ` +
           `it was force-unlocked during this run. Leaving it in place.`
-      : `Migration lock no longer belongs to this run (force-unlocked during this run); nothing to release.`,
+      : `Migration lock no longer belongs to this run: it was force-unlocked during it. ` +
+          `Nothing to release. If another run has taken it, that lock is left in place.`,
   );
 };
 

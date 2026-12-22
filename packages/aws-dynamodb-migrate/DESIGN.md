@@ -51,7 +51,7 @@ defineEntity('DB_MIGRATE', {
 
 Rows written by 0.4.0 or earlier have no `migrationId` attribute. The client fills it in from `SK` when it reads them.
 
-- **Same table** as application data (single-table). The `type` discriminator keeps ledger rows out of users' entity queries.
+- **Same table** as application data (single-table). The `DB_MIGRATE` partition keeps ledger rows out of users' entity queries, and `type` tells them from the lock.
 - **Discovery / pending set:** read `migrationsDir`, sort by filename; pending = on disk − ledger.
 - **Strict order by default:** apply in ascending timestamp order; **fail** if a pending migration is older than the newest already-applied one (`allowOutOfOrder` opt-out).
 - **Checksum:** source bytes hashed at apply time and re-checked on later runs. Mismatch = a migration was edited after being applied. **Warns by default**, `onChecksumMismatch: 'fail'` escalates. Enforces "immutable once applied."
