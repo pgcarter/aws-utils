@@ -15,7 +15,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsdown",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && pnpm typecheck:tests",
     "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
