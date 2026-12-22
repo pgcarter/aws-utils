@@ -39,8 +39,8 @@ export class MigrationFailedError extends Error {
 /**
  * Thrown when another run already holds the migration lock. Before applying
  * anything, `runMigrations` takes a single lock item in the `DB_MIGRATE`
- * partition with a conditional `attribute_not_exists` write; if that write
- * fails, a concurrent run holds the lock and this is thrown rather than risk
+ * partition with a `create`, which fails if it's already there: a
+ * concurrent run holds the lock, and this is thrown rather than risk
  * double-applying a migration. The lock is released in a `finally`, so it clears
  * after both a clean run and a failed migration. A lock left behind by a crashed
  * run is stale — clear it with the force-unlock primitive (`unlock --force`).

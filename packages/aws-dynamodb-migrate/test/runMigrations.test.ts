@@ -102,40 +102,20 @@ const clearLedger = async () => {
   }
 };
 
-/** Seed a ledger row directly, as if a prior run had applied this migration. */
-const seedApplied = async (id: string, name: string) => {
+/** Seed a ledger row directly, as a prior run by 0.4.0 would have left it: the id is only in the sort key. */
+const seedRow = async (id: string, attributes: Record<string, unknown>) => {
   await doc.send(
     new PutCommand({
       TableName: tableName,
-      Item: {
-        PK: 'DB_MIGRATE',
-        SK: id,
-        type: 'DB_MIGRATE', // readLedger filters on this discriminator
-        name,
-        checksum: 'seeded',
-        status: 'applied',
-      },
+      Item: { PK: 'DB_MIGRATE', SK: id, type: 'DB_MIGRATE', checksum: 'seeded', ...attributes },
     }),
   );
 };
 
-/** Seed a `failed` ledger row directly, as if a prior run had failed mid-line. */
-const seedFailed = async (id: string, name: string, error: string) => {
-  await doc.send(
-    new PutCommand({
-      TableName: tableName,
-      Item: {
-        PK: 'DB_MIGRATE',
-        SK: id,
-        type: 'DB_MIGRATE',
-        name,
-        checksum: 'seeded',
-        status: 'failed',
-        error,
-      },
-    }),
-  );
-};
+const seedApplied = (id: string, name: string) => seedRow(id, { name, status: 'applied' });
+
+const seedFailed = (id: string, name: string, error: string) =>
+  seedRow(id, { name, status: 'failed', error });
 
 /** Make every request for an operation fail, until the returned function is called. */
 const failRequests = (operation: string, message: string) => {
@@ -228,7 +208,7 @@ describe('runMigrations', () => {
     expect(afterSecond).toEqual(afterFirst);
   });
 
-  it('keeps ledger rows out of users’ entity queries via the type discriminator', async () => {
+  it('keeps ledger rows out of users’ entity queries', async () => {
     await db.user.create(makeUser('d', 'Dee'));
     await runMigrations({ client: db, tableName, dynamoClient: rawClient, migrationsDir });
 
@@ -254,29 +234,18 @@ describe('runMigrations', () => {
     });
   });
 
-  // Up to 0.4.0, a ledger row's id was only in its sort key.
   describe('a ledger written by 0.4.0', () => {
-    const seedOldRow = (id: string, attributes: Record<string, string>) =>
-      doc.send(
-        new PutCommand({
-          TableName: tableName,
-          Item: {
-            PK: 'DB_MIGRATE',
-            SK: id,
-            type: 'DB_MIGRATE',
-            createdAt: '2026-01-05T00:00:00.000Z',
-            createdBy: { id: 'dynamodb-migrate' },
-            modifiedAt: '2026-01-05T00:00:00.000Z',
-            modifiedBy: { id: 'dynamodb-migrate' },
-            ...attributes,
-          },
-        }),
-      );
+    const audit = {
+      createdAt: '2026-01-05T00:00:00.000Z',
+      createdBy: { id: 'dynamodb-migrate' },
+      modifiedAt: '2026-01-05T00:00:00.000Z',
+      modifiedBy: { id: 'dynamodb-migrate' },
+    };
 
     it("doesn't run its migrations again, and still checks their source", async () => {
       const name = '20260101T0000__backfill-user-status.ts';
       const checksum = createHash('sha256').update(readFileSync(resolve(migrationsDir, name))).digest('hex');
-      await seedOldRow(BACKFILL_ID, { name, checksum, status: 'applied' });
+      await seedRow(BACKFILL_ID, { ...audit, name, checksum, status: 'applied' });
       const before = await readLedgerRow(BACKFILL_ID);
 
       const options = { client: db, tableName, dynamoClient: rawClient, migrationsDir };
@@ -287,7 +256,7 @@ describe('runMigrations', () => {
     });
 
     it('can have a failed row reported and repaired', async () => {
-      await seedOldRow(BOOM_ID, { name: BOOM_NAME, checksum: 'old', status: 'failed', error: 'kaboom' });
+      await seedRow(BOOM_ID, { ...audit, name: BOOM_NAME, status: 'failed', error: 'kaboom' });
 
       const options = { tableName, dynamoClient: rawClient };
       const report = await status({ ...options, migrationsDir: failingDir });
@@ -295,7 +264,7 @@ describe('runMigrations', () => {
 
       await repair({ ...options, id: BOOM_ID, mode: 'resolve' });
       const row = await readLedgerRow(BOOM_ID);
-      expect(row).toMatchObject({ status: 'applied', checksum: 'old' });
+      expect(row).toMatchObject({ status: 'applied', checksum: 'seeded' });
       expect(row).not.toHaveProperty('error');
     });
   });
@@ -612,6 +581,17 @@ describe('runMigrations', () => {
       expect(await readLedgerRow(BACKFILL_ID)).toBeUndefined();
     });
 
+    it("still says the lock is held if the holder can't be read", async () => {
+      await seedLock('other-run');
+      const lock = createLockClient(tableName, rawClient, { id: 'run-a' });
+      const restore = failRequests('GetItem', 'simulated throttle on read');
+      try {
+        await expect(acquireLock(lock, 'run-a', NOW)).rejects.toBeInstanceOf(MigrationLockedError);
+      } finally {
+        restore();
+      }
+    });
+
     it('releases the lock after a clean run, so a second run proceeds', async () => {
       await db.user.create(makeUser('l2', 'Liz'));
 
@@ -721,7 +701,7 @@ describe('runMigrations', () => {
         } finally {
           restore();
         }
-        expect(warn).toHaveLength(1);
+        expect(warn).toEqual([expect.stringContaining('If another run has taken it')]);
         expect(await readLockRow()).toMatchObject({ actor: 'run-b' });
       });
 

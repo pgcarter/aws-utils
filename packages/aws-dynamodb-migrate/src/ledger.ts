@@ -9,9 +9,6 @@ import {
 /** The partition every ledger row (and the lock) lives in, within the user's table. */
 export const LEDGER_PK = 'DB_MIGRATE' as const;
 
-/** Status of a recorded migration. `failed` halts the line until repaired (retry/resolve). */
-export type LedgerStatus = 'applied' | 'failed';
-
 /** Actor recorded in the ledger's audit fields — who ran the migration. */
 export type LedgerActor = { id: string };
 
@@ -42,6 +39,9 @@ const ledgerEntity = defineEntity(LEDGER_PK, {
  */
 export type LedgerAttrs = StoredRow<typeof ledgerEntity, LedgerActor>;
 
+/** Status of a recorded migration. `failed` halts the line until repaired (retry/resolve). */
+export type LedgerStatus = LedgerAttrs['status'];
+
 const ledgerEntities = { ledger: ledgerEntity };
 
 export type LedgerClient = DynamoClient<typeof ledgerEntities, LedgerActor>;
@@ -67,6 +67,7 @@ export const createLedgerClient = (
 /**
  * Every ledger row in the `DB_MIGRATE` partition, in id order. A query applies no
  * type filter, and the lock row shares this partition, so rows are kept by `type`.
+ * There's no `max`: a run needs the whole history, however long.
  */
 export const readLedger = async (ledger: LedgerClient): Promise<LedgerAttrs[]> =>
-  (await ledger.ledger.all()).filter((row) => row.type === LEDGER_PK);
+  (await ledger.ledger.all({}, { max: Number.MAX_SAFE_INTEGER })).filter((row) => row.type === LEDGER_PK);
