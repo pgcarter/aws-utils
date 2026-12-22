@@ -29,6 +29,10 @@ describe('defineEntity', () => {
       indexes: {
         GSI1: { PK: 'NEXT_USER_GROUPS#{userId}', SK: 'GROUP#{groupId}', sparse: false },
       },
+      queries: {
+        members: { index: 'key', begins: 'MEMBER#' },
+        forUser: { index: 'GSI1', begins: 'GROUP#' },
+      },
     });
     expect(valuationEntity.audit).toBe(false);
     expect(valuationEntity.indexes.GSI1?.sparse).toBe(true);
@@ -38,6 +42,7 @@ describe('defineEntity', () => {
       attributes: { id },
       key,
       indexes: {},
+      queries: {},
     });
   });
 
@@ -70,6 +75,79 @@ describe('defineEntity', () => {
       audit: false,
     });
     expect(own.attributes.createdAt).toEqual({ type: 'number' });
+  });
+
+  describe('queries', () => {
+    const define = (query: object, name = 'q') => () =>
+      defineEntity('BAD', {
+        attributes: {
+          id,
+          other: id,
+          status: { type: { oneOf: ['open', 'done'] } },
+          year: { type: 'number' },
+          final: { type: 'boolean' },
+        },
+        key: { PK: 'X#{id}', SK: 'ITEM#{id}#{year}' },
+        indexes: {
+          GSI1: { PK: 'X', SK: '{status}#{id}' },
+          GSI2: { PK: 'X', SK: '{final}' },
+        },
+        queries: { [name]: query },
+      } as never);
+
+    it.each([
+      { index: 'key' },
+      { index: 'key', begins: 'IT' },
+      { index: 'key', begins: 'ITEM#' },
+      { index: 'key', begins: 'ITEM#{id}' },
+      { index: 'key', begins: 'ITEM#{id}#20' },
+      { index: 'key', begins: 'ITEM#a literal id#' },
+      { index: 'key', begins: 'ITEM#{other}' },
+      { index: 'key', equals: 'ITEM#{id}#{year}' },
+      { index: 'key', equals: 'ITEM#{id}#2026' },
+      { index: 'key', between: ['ITEM#', 'ITEM#{id}#{year}'] },
+      { index: 'key', between: ['A', 'Z'] },
+      { index: 'key', between: ['ITEM#{id}#{year}', 'ITEM~'] },
+      { index: 'GSI1', begins: 'open#' },
+      { index: 'GSI1', begins: 'd' },
+      { index: 'GSI1', begins: '{status}#' },
+      { index: 'GSI1', between: ['open#', 'open#~'] },
+      { index: 'GSI2', equals: 'true' },
+      { index: 'GSI2', equals: '{final}' },
+    ])('allows %j', (query) => {
+      expect(define(query)).not.toThrow();
+    });
+
+    it.each([
+      { index: 'key', begins: 'ITEMS#' },
+      { index: 'key', begins: 'item#' },
+      { index: 'key', begins: 'X#{id}' },
+      { index: 'key', begins: 'ITEM#{id}#x' },
+      { index: 'key', equals: 'ITEM#' },
+      { index: 'key', equals: 'ITEM#{id}' },
+      { index: 'key', equals: 'ITEM#{id}#{year}#x' },
+      { index: 'key', between: ['A', 'B'] },
+      { index: 'key', between: ['ITEM~', 'Z'] },
+      { index: 'key', between: ['A', 'ITEM#'] },
+      { index: 'GSI1', begins: 'opne#' },
+      { index: 'GSI1', equals: 'open' },
+      { index: 'GSI1', begins: '{year}#' },
+      { index: 'GSI1', between: ['p', 'z'] },
+      { index: 'GSI2', begins: 'yes' },
+    ])('rejects %j, which can never match', (query) => {
+      expect(define(query)).toThrow(/^defineEntity: query "q" can never match .* \(in BAD\)$/);
+    });
+
+    it('rejects a bad index, name or combination of conditions', () => {
+      expect(define({ index: 'GSI3' })).toThrow('query "q" uses GSI3, which isn\'t one of its indexes');
+      expect(define({ index: 'key', begins: '' })).toThrow('query "q" has an empty condition');
+      expect(define({ index: 'key', begins: 'ITEM#', equals: 'ITEM#{id}#1' })).toThrow(
+        'query "q" has more than one condition',
+      );
+      for (const name of ['create', 'upsert', 'update', 'delete', 'get']) {
+        expect(define({ index: 'key' }, name)).toThrow(`query "${name}" has the name of an operation`);
+      }
+    });
   });
 
   it('rejects an entity named transact', () => {
@@ -162,6 +240,34 @@ function _templatesAreChecked() {
   defineEntity('BAD', { attributes, key, indexes: { GSI3: { PK: 'N', SK: '{id}' } } });
 }
 void _templatesAreChecked;
+
+function _queriesAreChecked() {
+  const base = {
+    attributes: { id, note: { type: 'string', optional: true }, tags: { type: opaque<string[]>('string[]') } },
+    key: { PK: 'X#{id}', SK: 'ITEM#{id}' },
+  } as const;
+  const indexes = { GSI1: { PK: 'N', SK: '{note}', sparse: true } } as const;
+  defineEntity('OK', { ...base, indexes, queries: { q: { index: 'GSI1', begins: '{note}' } } });
+  // @ts-expect-error - the entity has no GSI2
+  defineEntity('BAD', { ...base, indexes, queries: { q: { index: 'GSI2' } } });
+  // @ts-expect-error - the entity has no indexes
+  defineEntity('BAD', { ...base, queries: { q: { index: 'GSI1' } } });
+  // @ts-expect-error - 'nope' is not an attribute
+  defineEntity('BAD', { ...base, queries: { q: { index: 'key', begins: 'ITEM#{nope}' } } });
+  // @ts-expect-error - 'nope' is not an attribute
+  defineEntity('BAD', { ...base, queries: { q: { index: 'key', equals: 'ITEM#{nope}' } } });
+  // @ts-expect-error - 'nope' is not an attribute
+  defineEntity('BAD', { ...base, queries: { q: { index: 'key', between: ['ITEM#', 'ITEM#{nope}'] } } });
+  // @ts-expect-error - 'tags' is opaque
+  defineEntity('BAD', { ...base, queries: { q: { index: 'key', begins: 'ITEM#{tags}' } } });
+  // @ts-expect-error - only one condition is allowed
+  defineEntity('BAD', { ...base, queries: { q: { index: 'key', begins: 'I', equals: 'ITEM#{id}' } } });
+  // @ts-expect-error - a misspelled option would otherwise be ignored
+  defineEntity('BAD', { ...base, queries: { q: { index: 'key', begin: 'ITEM#' } } });
+  // @ts-expect-error - every entity has a get already
+  defineEntity('BAD', { ...base, queries: { get: { index: 'key' } } });
+}
+void _queriesAreChecked;
 
 function _reservedAndUnknownNamesAreRejected() {
   // @ts-expect-error - PK is managed by the library

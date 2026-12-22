@@ -11,6 +11,10 @@ export const membershipEntity = defineEntity('NEXT_MEMBERSHIP', {
   },
   key: { PK: 'NEXT_GROUP#{groupId}', SK: 'MEMBER#{userId}' },
   indexes: { GSI1: { PK: 'NEXT_USER_GROUPS#{userId}', SK: 'GROUP#{groupId}' } },
+  queries: {
+    members: { index: 'key', begins: 'MEMBER#' },
+    forUser: { index: 'GSI1', begins: 'GROUP#' },
+  },
 });
 
 export const valuationEntity = defineEntity('NEXT_VALUATION', {
@@ -65,6 +69,7 @@ export const signInEntity = defineEntity('NEXT_SIGN_IN', {
   },
   key: { PK: 'NEXT_SIGN_IN#{userId}', SK: 'SIGN_IN' },
   indexes: { GSI1: { PK: 'NEXT_RANKED', SK: '{rank}', sparse: true } },
+  queries: { ranked: { index: 'GSI1' } },
 });
 
 export const scoreEntity = defineEntity('NEXT_SCORE', {
@@ -73,11 +78,42 @@ export const scoreEntity = defineEntity('NEXT_SCORE', {
   audit: false,
 });
 
+export const priceEntity = defineEntity('NEXT_PRICE', {
+  attributes: {
+    symbol: { type: 'string' },
+    date: { type: 'string' },
+    close: { type: 'number' },
+    source: { type: 'string', optional: true },
+  },
+  key: { PK: 'NEXT_PRICES#{symbol}', SK: 'PRICE#{date}' },
+  indexes: { GSI1: { PK: 'NEXT_SOURCE#{source}', SK: '{date}#{symbol}', sparse: true } },
+  queries: {
+    all: { index: 'key' },
+    on: { index: 'key', equals: 'PRICE#{date}' },
+    during: { index: 'key', begins: 'PRICE#{date}' },
+    upTo: { index: 'key', between: ['PRICE#', 'PRICE#{date}'] },
+    fromSource: { index: 'GSI1' },
+    fromSourceOn: { index: 'GSI1', begins: '{date}#' },
+    fromSourceUpTo: { index: 'GSI1', between: ['0', '{date}#~'] },
+    fromSourceExactly: { index: 'GSI1', equals: '{date}#{symbol}' },
+  },
+  audit: false,
+});
+
+export const wideEntity = defineEntity('NEXT_WIDE', {
+  attributes: { wideId: { type: 'string' }, part: { type: 'number' }, text: { type: 'string' } },
+  key: { PK: 'NEXT_WIDE#{wideId}', SK: 'PART#{part}' },
+  queries: { parts: { index: 'key', begins: 'PART#' } },
+  audit: false,
+});
+
 export const entities = {
   Lookalike: lookalikeEntity,
   Membership: membershipEntity,
+  Price: priceEntity,
   Score: scoreEntity,
   SignIn: signInEntity,
   Task: taskEntity,
   Valuation: valuationEntity,
+  Wide: wideEntity,
 };
