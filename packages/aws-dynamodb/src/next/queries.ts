@@ -1,13 +1,17 @@
 import { type DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { decodeAfter, encodeNext, type PageContext } from './after.js';
 import type { EntityDefinition, NamedQuery, QueryConfig } from './definition.js';
 import { fillTemplate, type Values } from './requests.js';
 import type { StoredRow } from './rows.js';
 
 const DEFAULT_MAX = 10_000;
 
-export interface QueryOptions {
+interface ReadOptions {
   /** Reverses the order, which is otherwise ascending by sort key. */
   newestFirst?: boolean;
+}
+
+export interface QueryOptions extends ReadOptions {
   /** Stops after this many items. */
   limit?: number;
   /**
@@ -17,58 +21,133 @@ export interface QueryOptions {
   max?: number;
 }
 
-type Options<IsOnKey> = QueryOptions &
-  (IsOnKey extends true
-    ? {
-        /** Sees every write that finished before the query began. Not possible on an index. */
-        consistent?: boolean;
-      }
-    : { consistent?: never });
+export interface PageOptions extends ReadOptions {
+  /** The number of items on the page. Only the last page has fewer. */
+  limit: number;
+  /**
+   * The `next` of the page before, read with the same parameters and order.
+   * Anything else throws an {@link InvalidAfterError} before any request.
+   */
+  after?: string;
+}
 
-/** An entity's named queries. Each reads every match, in sort key order, unless given a `limit`. */
+export interface Page<T> {
+  items: T[];
+  /**
+   * Pass this as `after` to read the next page. `undefined` at the end, though
+   * the last page can be empty.
+   *
+   * It's safe to put in a URL, but it is **encoded, not encrypted**: anyone who
+   * has it can read the last item's keys. Don't send it to someone who
+   * shouldn't see what's in them, such as another user's email address.
+   */
+  next: string | undefined;
+}
+
+type Consistency<IsOnKey> = IsOnKey extends true
+  ? {
+      /** Sees every write that finished before the query began. Not possible on an index. */
+      consistent?: boolean;
+    }
+  : { consistent?: never };
+
+type NoParams = Record<string, never>;
+
+/** A query's own method, and `.page()`. */
+interface QueryMethod<T, Params, IsOnKey> {
+  /** Reads every match, in sort key order, unless given a `limit`. */
+  (
+    ...args: [keyof Params] extends [never]
+      ? [params?: NoParams, options?: QueryOptions & Consistency<IsOnKey>]
+      : [params: Params, options?: QueryOptions & Consistency<IsOnKey>]
+  ): Promise<T[]>;
+  /**
+   * Reads one page of matches, in sort key order.
+   *
+   * ```ts
+   * const { items, next } = await db.Order.forCustomer.page({ customerId }, { limit: 50, after });
+   * ```
+   */
+  page: (
+    params: [keyof Params] extends [never] ? NoParams : Params,
+    options: PageOptions & Consistency<IsOnKey>,
+  ) => Promise<Page<T>>;
+}
+
+/** An entity's named queries. */
 export type EntityQueries<D, Actor extends object> =
   D extends EntityDefinition<string, object, string, boolean, string, infer Queries>
     ? {
         [Name in keyof Queries]: Queries[Name] extends NamedQuery<infer Params, infer IsOnKey>
-          ? (
-              ...args: [keyof Params] extends [never]
-                ? [params?: Record<string, never>, options?: Options<IsOnKey>]
-                : [params: Params, options?: Options<IsOnKey>]
-            ) => Promise<StoredRow<D, Actor>[]>
+          ? QueryMethod<StoredRow<D, Actor>, Params, IsOnKey>
           : never;
       }
     : never;
 
-const keyCondition = (
-  entity: EntityDefinition,
-  { index, begins, equals, between }: QueryConfig,
-  params: Values,
-) => {
+/** Orders two strings as DynamoDB does, by their UTF-8 bytes. */
+const compareKeys = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
+/** A query's condition on the sort key, filled in: as an expression, and as a check of one key. */
+const sortKeyCondition = (
+  { begins, equals, between }: QueryConfig,
+  fill: (template: string) => string,
+): { clause?: string; values: Values; accepts: PageContext['accepts'] } => {
+  if (begins !== undefined) {
+    const prefix = fill(begins);
+    return {
+      clause: 'begins_with(#sk, :sk)',
+      values: { ':sk': prefix },
+      accepts: (sortKey) => sortKey.startsWith(prefix),
+    };
+  }
+  if (equals !== undefined) {
+    const value = fill(equals);
+    return {
+      clause: '#sk = :sk',
+      values: { ':sk': value },
+      accepts: (sortKey) => sortKey === value,
+    };
+  }
+  if (between !== undefined) {
+    const [from, to] = [fill(between[0]), fill(between[1])];
+    return {
+      clause: '#sk BETWEEN :from AND :to',
+      values: { ':from': from, ':to': to },
+      accepts: (sortKey) => compareKeys(from, sortKey) <= 0 && compareKeys(sortKey, to) <= 0,
+    };
+  }
+  return { values: {}, accepts: () => true };
+};
+
+const queryParams = (entity: EntityDefinition, query: QueryConfig, params: Values) => {
   const fill = (template: string) => fillTemplate(entity, template, params);
+  const { index } = query;
   const templates = index === 'key' ? entity.key : entity.indexes[index]!;
   const prefix = index === 'key' ? '' : index;
-  const names: Record<string, string> = { '#pk': `${prefix}PK` };
-  const values: Values = { ':pk': fill(templates.PK) };
-  const clauses = ['#pk = :pk'];
-  if (begins !== undefined) {
-    clauses.push('begins_with(#sk, :sk)');
-    values[':sk'] = fill(begins);
-  } else if (equals !== undefined) {
-    clauses.push('#sk = :sk');
-    values[':sk'] = fill(equals);
-  } else if (between !== undefined) {
-    clauses.push('#sk BETWEEN :from AND :to');
-    values[':from'] = fill(between[0]);
-    values[':to'] = fill(between[1]);
-  }
-  if (clauses.length > 1) names['#sk'] = `${prefix}SK`;
+  const partition = fill(templates.PK);
+  const { clause, values, accepts } = sortKeyCondition(query, fill);
   return {
-    IndexName: index === 'key' ? undefined : index,
-    KeyConditionExpression: clauses.join(' AND '),
-    ExpressionAttributeNames: names,
-    ExpressionAttributeValues: values,
+    partition,
+    accepts,
+    input: {
+      IndexName: index === 'key' ? undefined : index,
+      KeyConditionExpression: clause ? `#pk = :pk AND ${clause}` : '#pk = :pk',
+      ExpressionAttributeNames: {
+        '#pk': `${prefix}PK`,
+        ...(clause ? { '#sk': `${prefix}SK` } : {}),
+      },
+      ExpressionAttributeValues: { ':pk': partition, ...values },
+    },
   };
 };
+
+/** Options for one read. Finding more than `max` items is an error. */
+interface ReadLimits extends ReadOptions {
+  consistent?: boolean;
+  limit?: number;
+  max?: number;
+  startKey?: Values;
+}
 
 export const createQueries = (
   { doc, tableName }: { doc: DynamoDBDocumentClient; tableName: string },
@@ -82,35 +161,61 @@ export const createQueries = (
       }
     };
 
-    return async (
-      params: Values = {},
-      { newestFirst = false, limit, max = DEFAULT_MAX, consistent }: Options<true> = {},
+    /** Reads until it has `limit` items or there are no more. */
+    const read = async (
+      input: ReturnType<typeof queryParams>['input'],
+      { newestFirst = false, consistent, limit, max = Infinity, startKey }: ReadLimits,
     ) => {
-      if (limit !== undefined) assertPositiveInteger('limit', limit);
-      assertPositiveInteger('max', max);
-      const condition = keyCondition(entity, query, params);
       const items: Values[] = [];
-      let ExclusiveStartKey: Values | undefined;
+      let lastKey = startKey;
       do {
-        const page = await doc.send(
+        const result = await doc.send(
           new QueryCommand({
             TableName: tableName,
-            ...condition,
+            ...input,
             ScanIndexForward: !newestFirst,
             ConsistentRead: consistent,
-            ExclusiveStartKey,
-            // DynamoDB stops at 1 MB, so a page can hold fewer items than this.
+            ExclusiveStartKey: lastKey,
+            // DynamoDB also stops at 1 MB, so it can return fewer items than this.
             Limit: limit === undefined ? undefined : limit - items.length,
           }),
         );
-        items.push(...(page.Items ?? []));
-        if (limit === undefined && items.length > max) {
-          throw new Error(`${label}: found more than ${max} items. Set a limit, or raise max`);
+        items.push(...(result.Items ?? []));
+        if (items.length > max) {
+          throw new Error(
+            `${label}: found more than ${max} items. Read a page at a time with .page(), set a limit, or raise max`,
+          );
         }
-        ExclusiveStartKey = page.LastEvaluatedKey;
-      } while (ExclusiveStartKey && (limit === undefined || items.length < limit));
+        lastKey = result.LastEvaluatedKey;
+      } while (lastKey && (limit === undefined || items.length < limit));
+      return { items, lastKey };
+    };
+
+    const readAll = async (
+      params: Values = {},
+      { limit, max = DEFAULT_MAX, ...options }: QueryOptions & Consistency<true> = {},
+    ) => {
+      if (limit !== undefined) assertPositiveInteger('limit', limit);
+      assertPositiveInteger('max', max);
+      const { input } = queryParams(entity, query, params);
+      const limits = limit === undefined ? { max } : { limit };
+      const { items } = await read(input, { ...options, ...limits });
       return items;
     };
+
+    const page = async (
+      params: Values,
+      { newestFirst = false, limit, after, consistent }: PageOptions & Consistency<true>,
+    ): Promise<Page<Values>> => {
+      assertPositiveInteger('limit', limit);
+      const { input, partition, accepts } = queryParams(entity, query, params);
+      const context = { query: label, index: query.index, newestFirst, partition, accepts };
+      const startKey = after === undefined ? undefined : decodeAfter(context, after);
+      const { items, lastKey } = await read(input, { newestFirst, consistent, limit, startKey });
+      return { items, next: lastKey && encodeNext(context, lastKey) };
+    };
+
+    return Object.assign(readAll, { page });
   };
   return Object.fromEntries(
     Object.entries(entity.queries).map(([name, query]) => [name, createQuery(name, query)]),

@@ -121,7 +121,7 @@ describe('named queries', () => {
   it('throw rather than return part of the data past max, unless there is a limit', async () => {
     const params = { symbol: 'q1' };
     await expect(db.Price.all(params, { max: 3 })).rejects.toThrow(
-      'NEXT_PRICE.all: found more than 3 items',
+      'NEXT_PRICE.all: found more than 3 items. Read a page at a time with .page(), set a limit, or raise max',
     );
     expect(await db.Price.all(params, { max: 4 })).toHaveLength(4);
     expect(await db.Price.all(params, { max: 1, limit: 3 })).toHaveLength(3);
