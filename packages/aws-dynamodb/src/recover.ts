@@ -84,6 +84,9 @@ const readKey = (entity: EntityDefinition, template: string, key: string, known:
  * attributes always win. An attribute stays unset if its key doesn't fit the
  * template, or fits it in more than one way. An item of another entity type,
  * which a query can return, is left as it is.
+ *
+ * The client's own reads and writes do this. Call it on items you get another
+ * way, such as from a stream.
  */
 export const recoverKeyAttributes = (entity: EntityDefinition, item: Values): Values => {
   if (placeholders(entity.key).every((name) => item[name] !== undefined)) return item;
