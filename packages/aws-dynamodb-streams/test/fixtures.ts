@@ -1,22 +1,20 @@
 import type { _Record as DynamoDBRecord } from '@aws-sdk/client-dynamodb-streams';
-import { defineEntity } from '@bm8/aws-dynamodb';
+import { defineEntity } from '@bm8/aws-dynamodb/next';
 
 export type Actor = { id: string };
 
-type UserAttrs = {
-  name: string;
-  email: string;
-};
-
-type CacheAttrs = {
-  value: string;
-};
-
-export const userEntity = defineEntity<UserAttrs>()('USER', {
-  keys: { PK: 'USER#{_userId}', SK: 'USER#{_userId}' },
+export const userEntity = defineEntity('USER', {
+  attributes: {
+    userId: { type: 'string' },
+    name: { type: 'string' },
+    email: { type: 'string' },
+    nickname: { type: 'string', optional: true },
+  },
+  key: { PK: 'USER#{userId}', SK: 'USER#{userId}' },
 });
-export const cacheEntity = defineEntity<CacheAttrs>()('CACHE', {
-  keys: { PK: 'CACHE#{_key}', SK: 'CACHE#{_key}' },
+export const cacheEntity = defineEntity('CACHE', {
+  attributes: { key: { type: 'string' }, value: { type: 'string' } },
+  key: { PK: 'CACHE#{key}', SK: 'CACHE#{key}' },
   audit: false,
 });
 

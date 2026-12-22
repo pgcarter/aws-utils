@@ -11,12 +11,29 @@ pnpm add @bm8/aws-dynamodb-streams
 ## Quickstart
 
 ```ts
+// entities.ts
+import { defineEntity } from '@bm8/aws-dynamodb/next';
+
+const user = defineEntity('USER', {
+  attributes: {
+    userId: { type: 'string' },
+    name: { type: 'string' },
+    nickname: { type: 'string', optional: true },
+  },
+  key: { PK: 'USER#{userId}', SK: 'PROFILE' },
+});
+
+export const entities = { user }; // the same map you pass to createDynamoClient
+```
+
+```ts
 import { createStreamProcessor } from '@bm8/aws-dynamodb-streams';
-import { entities } from './entities'; // same map you pass to createDynamoClient
+import { entities } from './entities';
 
 const processor = createStreamProcessor({ entities })
   .on('INSERT', 'user', async ({ entity, key, eventID }) => {
-    // entity is fully typed against the user EntityDefinition
+    // entity is the stored row: userId, name, nickname?, type and the audit fields
+    // key is the item's { PK, SK }
   })
   .on('MODIFY', 'user', async ({ oldEntity, newEntity }) => {})
   .on('REMOVE', 'user', async ({ entity }) => {});
@@ -33,6 +50,10 @@ createStreamProcessor({ entities }).on(['INSERT', 'MODIFY'], 'user', async (arg)
 // Pass the records straight off your stream batch.
 const { batchItemFailures } = await processor.process(records);
 ```
+
+Images are typed as stored rows, like the client's reads. An older item may have an attribute only in its `PK` or `SK`; it's filled in from there, in old and new images, if the key fits its template in exactly one way.
+
+To type `createdBy` and `modifiedBy`, name your actor type: `createStreamProcessor<typeof entities, Actor>({ entities })`.
 
 ## Lambda
 

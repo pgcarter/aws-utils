@@ -1,6 +1,6 @@
 import type { AttributeValue } from '@aws-sdk/client-dynamodb-streams';
 import { unmarshall } from '@aws-sdk/util-dynamodb';
-import type { EntityKey } from '@bm8/aws-dynamodb';
+import { recoverKeyAttributes } from '@bm8/aws-dynamodb/next';
 import type { DynamoDBRecord, EntityMap, RecordMeta } from './types';
 
 export type MissingImage = 'NewImage' | 'OldImage' | 'NewImage and OldImage';
@@ -40,20 +40,13 @@ const unmarshallImage = (
   image: Record<string, AttributeValue>,
 ): Record<string, unknown> => unmarshall(image as unknown as UnmarshallInput);
 
-const findEntityName = (entities: EntityMap, type: unknown): string | undefined => {
-  if (typeof type !== 'string') return undefined;
-  for (const [name, def] of Object.entries(entities)) {
-    if (def.type === type) return name;
-  }
-  return undefined;
-};
+const findEntity = (entities: EntityMap, type: string) =>
+  Object.entries(entities).find(([, definition]) => definition.type === type);
 
 const extractMeta = (record: DynamoDBRecord): RecordMeta => {
   const keys = record.dynamodb?.Keys;
   return {
-    key: keys
-      ? (unmarshallImage(keys) as unknown as EntityKey)
-      : ({ PK: '', SK: '' } as EntityKey),
+    key: keys ? (unmarshallImage(keys) as RecordMeta['key']) : { PK: '', SK: '' },
     eventID: record.eventID ?? '',
     sequenceNumber: record.dynamodb?.SequenceNumber ?? '',
     approximateCreationDateTime: record.dynamodb?.ApproximateCreationDateTime,
@@ -77,14 +70,15 @@ export const classifyRecord = (
     const entity = unmarshallImage(newImage);
     const type = entity.type;
     if (typeof type !== 'string') return { kind: 'skip' };
-    const entityName = findEntityName(entities, type);
-    if (!entityName) {
+    const found = findEntity(entities, type);
+    if (!found) {
       return { kind: 'unknown-type', type, meta: extractMeta(record) };
     }
+    const [entityName, definition] = found;
     return {
       kind: 'insert',
       entityName,
-      entity,
+      entity: recoverKeyAttributes(definition, entity),
       meta: extractMeta(record),
     };
   }
@@ -109,15 +103,16 @@ export const classifyRecord = (
     const oldEntity = unmarshallImage(oldImage);
     const type = newEntity.type;
     if (typeof type !== 'string') return { kind: 'skip' };
-    const entityName = findEntityName(entities, type);
-    if (!entityName) {
+    const found = findEntity(entities, type);
+    if (!found) {
       return { kind: 'unknown-type', type, meta: extractMeta(record) };
     }
+    const [entityName, definition] = found;
     return {
       kind: 'modify',
       entityName,
-      oldEntity,
-      newEntity,
+      oldEntity: recoverKeyAttributes(definition, oldEntity),
+      newEntity: recoverKeyAttributes(definition, newEntity),
       meta: extractMeta(record),
     };
   }
@@ -134,14 +129,15 @@ export const classifyRecord = (
     const entity = unmarshallImage(oldImage);
     const type = entity.type;
     if (typeof type !== 'string') return { kind: 'skip' };
-    const entityName = findEntityName(entities, type);
-    if (!entityName) {
+    const found = findEntity(entities, type);
+    if (!found) {
       return { kind: 'unknown-type', type, meta: extractMeta(record) };
     }
+    const [entityName, definition] = found;
     return {
       kind: 'remove',
       entityName,
-      entity,
+      entity: recoverKeyAttributes(definition, entity),
       meta: extractMeta(record),
     };
   }
