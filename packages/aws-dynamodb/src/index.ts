@@ -9,9 +9,15 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { DB_METADATA } from './syncMetadata.js';
 import type { CheckTemplates, KeyTemplate, TemplateKey } from './templates.js';
+import { buildUpdateExpression } from './updateExpression.js';
 
 export { DB_METADATA, syncMetadata, type SyncMetadataOptions } from './syncMetadata.js';
 export type { KeyTemplate, TemplateKey } from './templates.js';
+export {
+  buildUpdateExpression,
+  type AuditPayload,
+  type UpdateExpressionResult,
+} from './updateExpression.js';
 
 export type IndexName = 'GSI1' | 'GSI2';
 
@@ -314,72 +320,6 @@ export interface CreateDynamoClientOptions<
   getActor: () => Actor | Promise<Actor>;
   client?: DynamoDBClient;
 }
-
-export interface UpdateExpressionResult {
-  UpdateExpression: string;
-  ExpressionAttributeNames: Record<string, string>;
-  ExpressionAttributeValues?: Record<string, unknown>;
-}
-
-export interface AuditPayload {
-  actor: object;
-  now: string;
-}
-
-export const buildUpdateExpression = (
-  patch: Record<string, unknown>,
-  remove?: readonly string[],
-  audit?: AuditPayload,
-): UpdateExpressionResult => {
-  const names: Record<string, string> = {};
-  const values: Record<string, unknown> = {};
-  const sets: string[] = [];
-  const removes: string[] = [];
-  let i = 0;
-  for (const [attr, value] of Object.entries(patch)) {
-    if (value === undefined) continue;
-    const nameKey = `#a${i}`;
-    const valueKey = `:a${i}`;
-    names[nameKey] = attr;
-    values[valueKey] = value;
-    sets.push(`${nameKey} = ${valueKey}`);
-    i += 1;
-  }
-  for (const attr of remove ?? []) {
-    const nameKey = `#a${i}`;
-    names[nameKey] = attr;
-    removes.push(nameKey);
-    i += 1;
-  }
-  if (audit) {
-    const auditFields: Array<readonly [string, unknown, boolean]> = [
-      ['createdAt', audit.now, true],
-      ['createdBy', audit.actor, true],
-      ['modifiedAt', audit.now, false],
-      ['modifiedBy', audit.actor, false],
-    ];
-    for (const [attr, value, ifNotExists] of auditFields) {
-      const nameKey = `#a${i}`;
-      const valueKey = `:a${i}`;
-      names[nameKey] = attr;
-      values[valueKey] = value;
-      sets.push(
-        ifNotExists
-          ? `${nameKey} = if_not_exists(${nameKey}, ${valueKey})`
-          : `${nameKey} = ${valueKey}`,
-      );
-      i += 1;
-    }
-  }
-  const clauses: string[] = [];
-  if (sets.length) clauses.push(`SET ${sets.join(', ')}`);
-  if (removes.length) clauses.push(`REMOVE ${removes.join(', ')}`);
-  return {
-    UpdateExpression: clauses.join(' '),
-    ExpressionAttributeNames: names,
-    ExpressionAttributeValues: sets.length ? values : undefined,
-  };
-};
 
 const buildKeyCondition = (
   pkAttr: string,
