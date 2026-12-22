@@ -58,7 +58,8 @@ export type DynamoClient<E extends Entities, Actor extends object> = {
 } & {
   /**
    * Applies every operation, or none of them. Rejects if any condition fails,
-   * including a `where`; {@link conditionFailureIndexes} says which.
+   * including a `where`; {@link conditionFailureIndexes} says which. With no
+   * operations it does nothing.
    *
    * ```ts
    * await db.transact((tx) => [tx.Order.create(order), tx.Stock.update(key, {}, { add: { units: -1 } })]);

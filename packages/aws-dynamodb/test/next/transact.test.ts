@@ -178,6 +178,10 @@ describe('transact', () => {
     expect(conditionFailureIndexes(error)).toEqual([0]);
   });
 
+  it('does nothing, and sends nothing, when there are no operations', async () => {
+    await expect(offline.transact(() => [])).resolves.toBeUndefined();
+  });
+
   it('refuses what a single write would, before sending anything', async () => {
     await expect(
       offline.transact((tx) => [
