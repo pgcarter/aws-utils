@@ -1,12 +1,12 @@
 import type { _Record } from '@aws-sdk/client-dynamodb-streams';
-import type { Entities, EntityDefinition, StoredRow } from '@bm8/aws-dynamodb/next';
+import type { EntityDefinition, StoredRow } from '@bm8/aws-dynamodb/next';
 
 export type DynamoDBRecord = _Record;
 
 export type StreamEvent = 'INSERT' | 'MODIFY' | 'REMOVE';
 
 /** The same entities given to `createDynamoClient`. */
-export type EntityMap = Entities;
+export type EntityMap = Record<string, EntityDefinition>;
 
 export interface RecordMeta {
   /** The item's table key, as stored. */

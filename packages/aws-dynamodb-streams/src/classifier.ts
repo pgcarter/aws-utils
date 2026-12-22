@@ -40,9 +40,6 @@ const unmarshallImage = (
   image: Record<string, AttributeValue>,
 ): Record<string, unknown> => unmarshall(image as unknown as UnmarshallInput);
 
-const findEntity = (entities: EntityMap, type: string) =>
-  Object.entries(entities).find(([, definition]) => definition.type === type);
-
 const extractMeta = (record: DynamoDBRecord): RecordMeta => {
   const keys = record.dynamodb?.Keys;
   return {
@@ -51,6 +48,15 @@ const extractMeta = (record: DynamoDBRecord): RecordMeta => {
     sequenceNumber: record.dynamodb?.SequenceNumber ?? '',
     approximateCreationDateTime: record.dynamodb?.ApproximateCreationDateTime,
   };
+};
+
+/** The definition for an image's `type`, or how to classify the record if there isn't one. */
+const matchEntity = (record: DynamoDBRecord, entities: EntityMap, type: unknown) => {
+  if (typeof type !== 'string') return { kind: 'skip' } as const;
+  const found = Object.entries(entities).find(([, definition]) => definition.type === type);
+  if (!found) return { kind: 'unknown-type', type, meta: extractMeta(record) } as const;
+  const [entityName, definition] = found;
+  return { kind: 'match', entityName, definition } as const;
 };
 
 export const classifyRecord = (
@@ -68,13 +74,9 @@ export const classifyRecord = (
       };
     }
     const entity = unmarshallImage(newImage);
-    const type = entity.type;
-    if (typeof type !== 'string') return { kind: 'skip' };
-    const found = findEntity(entities, type);
-    if (!found) {
-      return { kind: 'unknown-type', type, meta: extractMeta(record) };
-    }
-    const [entityName, definition] = found;
+    const match = matchEntity(record, entities, entity.type);
+    if (match.kind !== 'match') return match;
+    const { entityName, definition } = match;
     return {
       kind: 'insert',
       entityName,
@@ -101,13 +103,9 @@ export const classifyRecord = (
     }
     const newEntity = unmarshallImage(newImage);
     const oldEntity = unmarshallImage(oldImage);
-    const type = newEntity.type;
-    if (typeof type !== 'string') return { kind: 'skip' };
-    const found = findEntity(entities, type);
-    if (!found) {
-      return { kind: 'unknown-type', type, meta: extractMeta(record) };
-    }
-    const [entityName, definition] = found;
+    const match = matchEntity(record, entities, newEntity.type);
+    if (match.kind !== 'match') return match;
+    const { entityName, definition } = match;
     return {
       kind: 'modify',
       entityName,
@@ -127,13 +125,9 @@ export const classifyRecord = (
       };
     }
     const entity = unmarshallImage(oldImage);
-    const type = entity.type;
-    if (typeof type !== 'string') return { kind: 'skip' };
-    const found = findEntity(entities, type);
-    if (!found) {
-      return { kind: 'unknown-type', type, meta: extractMeta(record) };
-    }
-    const [entityName, definition] = found;
+    const match = matchEntity(record, entities, entity.type);
+    if (match.kind !== 'match') return match;
+    const { entityName, definition } = match;
     return {
       kind: 'remove',
       entityName,
