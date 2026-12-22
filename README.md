@@ -17,7 +17,7 @@ Built while following the [Claude Code for Real Engineers](https://res.cloudinar
 
 ## Requirements
 
-- Node `>=24` (see `.nvmrc`)
+- Node `^24.11.0 || >=26.0.0`, which `tsdown` needs (see `.nvmrc`)
 - pnpm `9.12.3` (declared in `packageManager`)
 
 ## Workspace scripts
