@@ -1,8 +1,10 @@
 import { DB_METADATA } from '../syncMetadata.js';
 
 // These repeat types in ../index.ts instead of importing them. A type shared by both entry points is
-// built into its own file, which breaks `pnpm typecheck` after a build. The old copies go with the old client.
-export type IndexName = 'GSI1' | 'GSI2';
+// built into its own file, which can break `pnpm typecheck` after a build. The old copies go with the old client.
+const INDEX_NAMES = ['GSI1', 'GSI2'] as const;
+
+export type IndexName = (typeof INDEX_NAMES)[number];
 
 export interface AuditFields<Actor extends object> {
   createdAt: string;
@@ -11,7 +13,12 @@ export interface AuditFields<Actor extends object> {
   modifiedBy: Actor;
 }
 
-type AuditFieldKey = keyof AuditFields<object>;
+const AUDIT_FIELDS = Object.keys({
+  createdAt: true,
+  createdBy: true,
+  modifiedAt: true,
+  modifiedBy: true,
+} satisfies Record<keyof AuditFields<object>, true>);
 
 /** Any TypeScript type an attribute can have beyond the built-in ones; see {@link opaque}. */
 export interface Opaque<T = unknown> {
@@ -75,9 +82,20 @@ type ValueOf<T> = T extends 'string'
           ? V
           : never;
 
+/** Anything but a missing or literal `false` counts, in case the type was widened to `boolean`. */
+type IsOptional<D extends AttributeDefinition> = D extends {
+  type: unknown;
+  optional?: false;
+}
+  ? false
+  : true;
+
 type OptionalNames<A extends Attributes> = {
-  [K in keyof A]: A[K] extends { optional: true } ? K : never;
+  [K in keyof A]: IsOptional<A[K]> extends true ? K : never;
 }[keyof A];
+
+/** `boolean` if the config's `audit` was widened, so its rows don't promise audit fields. */
+type AuditOf<T> = T extends false ? false : true;
 
 /** The row an entity's attributes describe. */
 export type RowOf<A extends Attributes> = Simplify<
@@ -105,18 +123,18 @@ interface Problem<Reason extends string> {
 type PlaceholderProblem<Name extends string, A extends Attributes, Sparse> = Name extends keyof A
   ? A[Name]['type'] extends Opaque
     ? `"${Name}" is opaque, so it can't be part of a key`
-    : A[Name] extends { optional: true }
+    : IsOptional<A[Name]> extends true
       ? Sparse extends true
         ? never
         : `"${Name}" is optional, so it can only be part of a sparse index`
       : never
   : `"${Name}" is not an attribute`;
 
-type CheckTemplate<S extends string, A extends Attributes, Sparse> = [
-  PlaceholderProblem<Placeholders<S>, A, Sparse>,
-] extends [never]
-  ? S
-  : Problem<PlaceholderProblem<Placeholders<S>, A, Sparse>>;
+type CheckTemplate<S extends string, A extends Attributes, Sparse> = string extends S
+  ? Problem<'a template must be a string literal, so its placeholders can be checked'>
+  : [PlaceholderProblem<Placeholders<S>, A, Sparse>] extends [never]
+    ? S
+    : Problem<PlaceholderProblem<Placeholders<S>, A, Sparse>>;
 
 type CheckTemplates<T extends IndexTemplates, A extends Attributes, Sparse> = {
   PK: CheckTemplate<T['PK'], A, Sparse>;
@@ -128,7 +146,7 @@ type ManagedName<Audit> =
   | 'SK'
   | 'type'
   | `${IndexName}${'PK' | 'SK'}`
-  | (Audit extends false ? never : AuditFieldKey);
+  | (Audit extends false ? never : keyof AuditFields<object>);
 
 /** Turns a mistake in a config into a compile error at the place it was made. */
 type CheckConfig<C extends EntityConfig> = {
@@ -170,8 +188,7 @@ export interface EntityDefinition<
   readonly __key?: TKey;
 }
 
-const AUDIT_FIELDS: readonly AuditFieldKey[] = ['createdAt', 'createdBy', 'modifiedAt', 'modifiedBy'];
-const MANAGED_NAME = /^(type|(GSI[12])?[PS]K)$/;
+const MANAGED_NAMES = ['type', ...['', ...INDEX_NAMES].flatMap((index) => [`${index}PK`, `${index}SK`])];
 
 const validate = (type: string, { attributes, key, indexes, audit }: EntityConfig) => {
   if (type === DB_METADATA) {
@@ -181,10 +198,8 @@ const validate = (type: string, { attributes, key, indexes, audit }: EntityConfi
   if ([key, ...Object.values(indexes ?? {})].some(({ PK }) => PK === DB_METADATA)) {
     throw new Error(`defineEntity: '${DB_METADATA}' is a reserved partition key (in ${type})`);
   }
-  const managed = Object.keys(attributes).find(
-    (name) =>
-      MANAGED_NAME.test(name) || (audit !== false && AUDIT_FIELDS.some((field) => field === name)),
-  );
+  const managedNames = audit === false ? MANAGED_NAMES : [...MANAGED_NAMES, ...AUDIT_FIELDS];
+  const managed = managedNames.find((name) => Object.hasOwn(attributes, name));
   if (managed) {
     throw new Error(`defineEntity: "${managed}" is managed by the library (in ${type})`);
   }
@@ -207,14 +222,14 @@ export const defineEntity = <const TType extends string, const C extends EntityC
   TType,
   RowOf<C['attributes']>,
   Placeholders<C['key']['PK' | 'SK']>,
-  C['audit'] extends false ? false : true
+  AuditOf<C['audit']>
 > => {
   const { attributes, key, indexes = {}, audit = true, description }: EntityConfig = config;
   validate(type, config);
   return {
     type,
     ...(description === undefined ? {} : { description }),
-    audit: audit as C['audit'] extends false ? false : true,
+    audit: audit as AuditOf<C['audit']>,
     attributes,
     key,
     indexes: Object.fromEntries(

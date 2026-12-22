@@ -79,7 +79,7 @@ const indexKeys = (entity: EntityDefinition, row: Values): Values =>
   );
 
 export const createDynamoClient = <E extends Entities, Actor extends object>({
-  tableName: TableName,
+  tableName,
   entities,
   client,
   getActor,
@@ -102,7 +102,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
         : undefined;
       const { Attributes } = await doc.send(
         new UpdateCommand({
-          TableName,
+          TableName: tableName,
           Key,
           ConditionExpression: 'attribute_not_exists(PK)',
           ...buildUpdateExpression(item, undefined, audit),
@@ -114,7 +114,7 @@ export const createDynamoClient = <E extends Entities, Actor extends object>({
     get: async (key: Values, { consistent }: { consistent?: boolean } = {}) => {
       const { Item } = await doc.send(
         new GetCommand({
-          TableName,
+          TableName: tableName,
           Key: fillKey(entity, entity.key, key),
           ConsistentRead: consistent,
         }),
