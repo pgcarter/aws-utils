@@ -71,6 +71,30 @@ export default {
 
 An optional `actor` (a string) identifies who is running the CLI. It is recorded on the lock and on every ledger row the CLI writes, so `status` and `MigrationLockedError` can tell you who left a stale lock. When it's not set, the CLI uses `<username>@<hostname>` of the machine running it. Set it explicitly in CI, for example to the pipeline or job name.
 
+### Entities from a `.dynamo` file
+
+The config can import entities from a [`.dynamo` schema](../aws-dynamodb-schema) instead:
+
+```ts
+// dynamodb-migrate.config.ts
+import { createDynamoClient } from '@bm8/aws-dynamodb';
+import entities from './src/table.dynamo';
+
+export default {
+  client: createDynamoClient({ tableName: 'my-table', entities, getActor: () => ({ id: 'migrations' }) }),
+  tableName: 'my-table',
+  migrationsDir: './migrations',
+};
+```
+
+Run the CLI with the schema package's Node loader as well as `tsx`:
+
+```sh
+NODE_OPTIONS='--import @bm8/aws-dynamodb-schema/register --import tsx' dynamodb-migrate up
+```
+
+The migrate package needs neither the loader nor TypeScript 7.1: its ledger and lock are hand-written definitions.
+
 ## CLI
 
 ```sh

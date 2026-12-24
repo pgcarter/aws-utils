@@ -76,13 +76,37 @@ Limits:
 - Renaming an entity from a `.ts` file, at `db.WatchlistGroupMembership`, renames it in the `.dynamo` file and the client calls, but not where its row type is imported (`import { type WatchlistGroupMembership }`). `tsc` reports each of those imports, to fix by hand. Rename entities in the `.dynamo` file instead.
 - Hovering a query call in a `.ts` file shows the library's description of query methods, not the query's `///` comment.
 
-## Runtime: the Vite plugin
+## Runtime: loading `.dynamo` files
 
-Vite and Vitest load `.dynamo` files through the plugin:
+Each loader turns a `.dynamo` file into the same module: a default export of its entities' definitions. A file with a syntax error fails to load, with each error's line, column and message.
+
+Vite and Vitest use the Vite plugin:
 
 ```ts
 // vite.config.ts or vitest.config.ts
 import dynamo from '@bm8/aws-dynamodb-schema/vite';
 
 export default { plugins: [dynamo()] };
+```
+
+esbuild uses the esbuild plugin:
+
+```ts
+import dynamo from '@bm8/aws-dynamodb-schema/esbuild';
+import { build } from 'esbuild';
+
+await build({ entryPoints: ['src/handler.ts'], bundle: true, plugins: [dynamo()] });
+```
+
+Node scripts use the loader, which works with `tsx` too:
+
+```sh
+node --import @bm8/aws-dynamodb-schema/register script.js
+tsx --import @bm8/aws-dynamodb-schema/register script.ts
+```
+
+For a command that starts Node itself, such as the migrate CLI, pass it in `NODE_OPTIONS`:
+
+```sh
+NODE_OPTIONS='--import @bm8/aws-dynamodb-schema/register --import tsx' dynamodb-migrate up
 ```

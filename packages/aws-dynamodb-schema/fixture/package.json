@@ -12,7 +12,10 @@
     "@bm8/aws-dynamodb": "workspace:*"
   },
   "devDependencies": {
+    "@bm8/aws-dynamodb-migrate": "workspace:*",
     "@bm8/aws-dynamodb-schema": "workspace:*",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   }
 }
