@@ -1,0 +1,10 @@
+import type { Holding, Lot } from './types'
+
+entity Portfolio "PORTFOLIO" {
+  portfolioId  string
+  holdings     Holdng[]
+  lots         Lot[]
+  definition   EntityDefinition
+
+  key  pk PORTFOLIO#{portfolioId}  sk PORTFOLIO
+}

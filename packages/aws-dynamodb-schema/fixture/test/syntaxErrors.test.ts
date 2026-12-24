@@ -15,6 +15,7 @@ test.each([
   ['unclosed-entity', '1:8', 'Expected `}` to close WatchlistGroup'],
   ['bad-header-then-body', '1:23', 'Expected the entity\'s type in double quotes and upper case, like "WATCHLIST_GROUP"'],
   ['comment-after-key', '3:25', 'Expected `sk` and the sort key template'],
+  ['late-import', '5:1', 'Expected `import type` lines before the first entity'],
 ])('%s is reported at %s, and nothing else is', async (file, position, message) => {
   const error: Error = await import(`./broken/${file}.dynamo`).then(
     () => expect.unreachable(),
@@ -26,7 +27,9 @@ test.each([
 });
 
 test('an entity defined twice is reported even when the second is left open', async () => {
-  const error: Error = await import('./broken/duplicate-unclosed.dynamo').then(
+  // A path TypeScript can't follow, so `tsc` doesn't report this file's errors.
+  const file = 'duplicate-unclosed';
+  const error: Error = await import(`./broken/${file}.dynamo`).then(
     () => expect.unreachable(),
     (error) => error,
   );
