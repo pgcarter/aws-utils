@@ -1,0 +1,58 @@
+import type { Holding } from './types'
+
+/// A named list of equities that its members watch together
+entity WatchlistGroup "WATCHLIST_GROUP" {
+  groupId     string
+  ownerId     string
+  name        string  // shown in the app
+  // Set when the owner deletes the group.
+  deletedAt?  string
+
+  key  pk GROUP#{groupId}  sk GROUP  // one item per group
+}
+
+/// A portfolio's value at the end of a year.
+/// Final once the year's prices are in.
+entity Valuation "VALUATION" noaudit {
+  portfolioId  string
+  year         number
+  final        boolean
+  basis        "cost" | 'market'
+  level?       1 | 2 | 3
+  mood?        | 'calm' | 'it\'s' | 'say \"hi\"' | "// not a comment"
+  holdings     Holding[]
+  tags         Record<string, string | null>
+
+  key  pk PORTFOLIO#{portfolioId}  sk YEAR#{year}
+}
+
+/// A user's membership of a watchlist group, listed under the user in GSI1
+entity WatchlistGroupMembership "WATCHLIST_GROUP_MEMBERSHIP" {
+  groupId  string
+  userId   string
+  role     "owner" | "member"
+
+  key   pk GROUP#{groupId}  sk MEMBER#{userId}
+  GSI1  pk USER_GROUPS#{userId}  sk GROUP#{groupId}
+
+  query members(groupId) = key begins MEMBER#  // in join order
+  query forUser(userId) = GSI1 begins GROUP#
+}
+
+/// A closing price, listed by source in GSI2 when it has one
+entity ClosingPrice "CLOSING_PRICE" noaudit {
+  kind     "ASX" | "NZX"
+  symbol   string
+  date     string
+  close    number
+  source?  string
+
+  key    pk LISTING#{kind}#{symbol}  sk PRICE#{date}
+  GSI2?  pk SOURCE#{source}  sk {date}#{kind}#{symbol}
+
+  query history(kind, symbol) = key
+  query on(kind, symbol, date) = key equals PRICE#{date}
+  query upTo(kind, symbol, date) = key between PRICE# and PRICE#{date}
+  query fromSource(source) = GSI2
+  query fromSourceSince(source, date) = GSI2 between {date}# and ~
+}

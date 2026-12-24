@@ -1,0 +1,7 @@
+entity WatchlistGroup "WATCHLIST_GROUP" {
+  groupId string
+  key pk GROUP#{groupId} sk GROUP
+}
+entity WatchlistGroup "WATCHLIST_GROUP" {
+  groupId string
+  key pk GROUP#{groupId} sk GROUP

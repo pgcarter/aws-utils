@@ -1,0 +1,4 @@
+entity WatchlistGroup "bar" {
+  groupId string
+  key pk GROUP#{groupId} sk GROUP
+}
