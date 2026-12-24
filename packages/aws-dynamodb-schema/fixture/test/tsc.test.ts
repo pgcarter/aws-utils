@@ -51,6 +51,8 @@ test('tsc reports each checking rule at its place in the .dynamo file', async ()
     "rules.dynamo(23,18): error TS2551: Property 'groupd' does not exist on type 'Group'. Did you mean 'groupId'?",
     rule('(24,28)', 'Group has no GSI1'),
     rule('(32,39)', "`VALUE#{date}` can never match key's sort key, `PRICE#{date}`"),
+    // A parameter is a read of the attribute too, so a typo shows at both places.
+    "rules.dynamo(33,23): error TS2551: Property 'dat' does not exist on type 'Price'. Did you mean 'date'?",
     "rules.dynamo(33,48): error TS2551: Property 'dat' does not exist on type 'Price'. Did you mean 'date'?",
     rule('(34,26)', "`colour` isn't used by bySymbol"),
   ]);
