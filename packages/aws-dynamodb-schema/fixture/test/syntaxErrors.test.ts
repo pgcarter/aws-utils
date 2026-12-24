@@ -9,6 +9,7 @@ test.each([
   ['no-sort-key', '3:26', 'Expected `sk` and the sort key template'],
   ['unknown-index', '4:3', 'Expected `key`, `GSI1` or `GSI2`: indexes are named GSI1 or GSI2'],
   ['unclosed-placeholder', '3:17', 'Expected `}` to close the placeholder'],
+  ['empty-placeholder', '3:17', 'Expected an attribute name inside `{}`'],
   ['unknown-condition', '4:32', 'Expected `begins`, `equals` or `between` after `key`'],
   ['between-without-and', '4:42', 'Expected `and` and the upper bound'],
   ['no-key', '1:8', 'Expected a key line in WatchlistGroup, like `key pk GROUP#{groupId} sk GROUP`'],

@@ -1,0 +1,13 @@
+/// A user's membership of a watchlist group
+entity GroupMember "GROUP_MEMBER" {
+  groupId  string
+  /// Who joined the group
+  userId   string
+  role     "owner" | "member"
+
+  key   pk GROUP#{groupId}  sk MEMBER#{userId}
+  GSI1  pk USER_GROUPS#{userId}  sk GROUP#{groupId}
+
+  /// The groups a user belongs to
+  query forUser(userId) = GSI1 begins GROUP#
+}

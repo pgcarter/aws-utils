@@ -52,14 +52,29 @@ With the mapper running, `tsc`:
 - types the client: entities, named queries and their `.page()` forms, as for hand-written definitions;
 - checks attribute types, including types brought in with `import type` lines, and reports a mistake at its place in the `.dynamo` file;
 - checks the schema's rules, reporting each broken one at its place in the `.dynamo` file:
-  - a placeholder must be an attribute (a mistyped one gets a "did you mean" suggestion);
+  - a placeholder or query parameter must be an attribute (a mistyped one gets a "did you mean" suggestion);
   - an opaque attribute can't be part of a key;
   - an optional attribute can only be part of a sparse index (`GSI1?`), though a query can take it as a parameter;
   - a query must use one of the entity's indexes, can't have an operation's name (`get`, `create` and so on), and has exactly the parameters its index's partition key and condition need;
   - a query's condition must be able to match its index's sort key.
 
   A broken rule shows as `error TS2345: Argument of type '"<the rule>"' is not assignable to parameter of type 'never'.`, because the mapper turns each one into a call TypeScript rejects. An entity with a broken rule keeps its row type, but loses its queries until it's fixed;
-- reports syntax errors in the `.dynamo` file with their line and column. While a file has one, TypeScript reports nothing else, as with a syntax error in a `.ts` file.
+- reports syntax errors in the `.dynamo` file with their line and column. While a file has one, TypeScript reports nothing else, as with a syntax error in a `.ts` file. An empty placeholder, `{}`, is the exception: the rest of the file is still checked, so completion works inside it.
+
+## Editor support
+
+An editor using the TypeScript 7 language server gets these in `.dynamo` files and the code that uses them:
+
+- **Hover** on an entity, attribute or query shows its `///` comment.
+- **Go to definition** from a query call, such as `db.WatchlistGroupMembership.forUser(…)`, goes to the query in the `.dynamo` file, as well as to the library's query method.
+- **Completion** inside `{}` offers the entity's attributes.
+- **Rename** an attribute, query or entity in the `.dynamo` file, and its uses in `.ts` files change with it. Renaming an attribute from a `.ts` file does the same.
+
+Limits:
+
+- Open a folder that holds the mapper package too: the language server only loads mappers from inside the open workspace. If it doesn't, the `.dynamo` import is untyped, and `tsconfig.json` shows `The content mapper package '@bm8/aws-dynamodb-schema' is outside the open workspace and will not be loaded.` In a monorepo where the package is linked from elsewhere, open the repository's root.
+- Renaming an entity from a `.ts` file, at `db.WatchlistGroupMembership`, renames it in the `.dynamo` file and the client calls, but not where its row type is imported (`import { type WatchlistGroupMembership }`). `tsc` reports each of those imports, to fix by hand. Rename entities in the `.dynamo` file instead.
+- Hovering a query call in a `.ts` file shows the library's description of query methods, not the query's `///` comment.
 
 ## Runtime: the Vite plugin
 

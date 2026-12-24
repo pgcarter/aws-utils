@@ -1,6 +1,14 @@
 import { canMatchSortKey, OPERATION_NAMES } from '@bm8/aws-dynamodb';
 import { attributeType, compileEntity } from './compile.js';
-import type { AttributeNode, EntityNode, KeyNode, QueryNode, SchemaError, TemplateNode, Token } from './parse.js';
+import {
+  type AttributeNode,
+  conditionTemplates,
+  type EntityNode,
+  type KeyNode,
+  type SchemaError,
+  type TemplateNode,
+  type Token,
+} from './parse.js';
 
 /** A broken rule in a schema that parses, at the place it was broken. */
 export interface Problem extends SchemaError {
@@ -14,10 +22,6 @@ const isOpaque = ({ type }: AttributeNode) => {
   const runtime = attributeType(type.text);
   return typeof runtime === 'object' && 'opaque' in runtime;
 };
-
-/** A query condition's templates: one, two for `between`, or none. */
-export const conditionTemplates = ({ condition }: QueryNode): TemplateNode[] =>
-  !condition ? [] : condition.kind === 'between' ? [condition.from, condition.to] : [condition.template];
 
 /**
  * Checks a parsed entity's templates and queries against the rules

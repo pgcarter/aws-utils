@@ -63,5 +63,16 @@ describe('a client built from a .dynamo file', () => {
       expect(dates(items)).toEqual(expected);
       expect(items).toEqual(await viaHand());
     });
+
+    test('need every parameter, as hand-written queries do, even one for an optional attribute', () => {
+      // Never called: the check is that these lines type-check.
+      const calls = () => [
+        // @ts-expect-error `source` is optional on a price, but the query needs it.
+        fromSchema.ClosingPrice.fromSource({}),
+        // @ts-expect-error The same query, defined by hand.
+        byHand.ClosingPrice.fromSource({}),
+      ];
+      expect(calls).toBeTypeOf('function');
+    });
   });
 });
