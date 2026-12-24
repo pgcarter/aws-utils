@@ -1,0 +1,37 @@
+{
+  "name": "@bm8/aws-dynamodb-schema",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist *.tsbuildinfo"
+  },
+  "peerDependencies": {
+    "@bm8/aws-dynamodb": "workspace:^"
+  },
+  "devDependencies": {
+    "@bm8/aws-dynamodb": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pgcarter/aws-utils.git",
+    "directory": "packages/aws-dynamodb-schema"
+  },
+  "license": "MIT",
+  "author": "Paul Carter"
+}

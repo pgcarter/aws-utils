@@ -1,0 +1,5 @@
+/// A group
+entity WatchlistGroup "WATCHLIST_GROUP" {
+  groupId
+  key  pk GROUP#{groupId}  sk GROUP
+}

@@ -5,6 +5,7 @@
     { "path": "packages/aws-dynamodb" },
     { "path": "packages/aws-dynamodb-migrate" },
     { "path": "packages/aws-dynamodb-streams" },
+    { "path": "packages/aws-dynamodb-schema" },
     { "path": "packages/aws-s3" },
     { "path": "packages/aws-kinesis" }
   ]

@@ -51,6 +51,25 @@ importers:
         specifier: ^3.693.0
         version: 3.1035.0(@aws-sdk/client-dynamodb@3.1035.0)
 
+  packages/aws-dynamodb-schema:
+    devDependencies:
+      '@bm8/aws-dynamodb':
+        specifier: workspace:*
+        version: link:../aws-dynamodb
+
+  packages/aws-dynamodb-schema/fixture:
+    dependencies:
+      '@aws-sdk/client-dynamodb':
+        specifier: ^3.693.0
+        version: 3.1035.0
+      '@bm8/aws-dynamodb':
+        specifier: workspace:*
+        version: link:../../aws-dynamodb
+    devDependencies:
+      '@bm8/aws-dynamodb-schema':
+        specifier: workspace:*
+        version: link:..
+
   packages/aws-dynamodb-streams:
     dependencies:
       '@aws-sdk/client-dynamodb-streams':
