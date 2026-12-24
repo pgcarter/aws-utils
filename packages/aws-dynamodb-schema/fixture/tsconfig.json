@@ -3,5 +3,18 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src/**/*", "test/**/*", "vitest.config.ts"]
+  "include": [
+    "src/**/*",
+    "test/**/*",
+    "vitest.config.ts"
+  ],
+  "contentMappers": [
+    {
+      "package": "@bm8/aws-dynamodb-schema"
+    }
+  ],
+  "exclude": [
+    "broken-apps",
+    "test/broken"
+  ]
 }

@@ -12,6 +12,18 @@
   "files": [
     "dist"
   ],
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "dist/mapper.js"
+      ],
+      "extensions": [
+        ".dynamo"
+      ],
+      "compilerOptions": []
+    }
+  },
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",

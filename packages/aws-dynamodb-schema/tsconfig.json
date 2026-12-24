@@ -3,7 +3,10 @@
   "compilerOptions": {
     "outDir": "dist",
     "rootDir": "src",
-    "composite": true
+    "composite": true,
+    // `tsc -b` only needs declarations for project references; the JS in dist
+    // comes from tsdown, which shares code between the entry points in chunks.
+    "emitDeclarationOnly": true
   },
   "references": [{ "path": "../aws-dynamodb" }],
   "include": ["src/**/*"]
