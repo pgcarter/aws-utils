@@ -60,7 +60,7 @@ export interface IndexTemplates extends KeyTemplates {
 }
 
 /** What every entity can do, so a query can't have these names. */
-const OPERATION_NAMES = ['create', 'upsert', 'update', 'delete', 'get'] as const;
+export const OPERATION_NAMES = ['create', 'upsert', 'update', 'delete', 'get'] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
 
