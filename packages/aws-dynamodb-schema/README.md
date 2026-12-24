@@ -51,6 +51,14 @@ With the mapper running, `tsc`:
 
 - types the client: entities, named queries and their `.page()` forms, as for hand-written definitions;
 - checks attribute types, including types brought in with `import type` lines, and reports a mistake at its place in the `.dynamo` file;
+- checks the schema's rules, reporting each broken one at its place in the `.dynamo` file:
+  - a placeholder must be an attribute (a mistyped one gets a "did you mean" suggestion);
+  - an opaque attribute can't be part of a key;
+  - an optional attribute can only be part of a sparse index (`GSI1?`), though a query can take it as a parameter;
+  - a query must use one of the entity's indexes, can't have an operation's name (`get`, `create` and so on), and has exactly the parameters its index's partition key and condition need;
+  - a query's condition must be able to match its index's sort key.
+
+  A broken rule shows as `error TS2345: Argument of type '"<the rule>"' is not assignable to parameter of type 'never'.`, because the mapper turns each one into a call TypeScript rejects. An entity with a broken rule keeps its row type, but loses its queries until it's fixed;
 - reports syntax errors in the `.dynamo` file with their line and column. While a file has one, TypeScript reports nothing else, as with a syntax error in a `.ts` file.
 
 ## Runtime: the Vite plugin

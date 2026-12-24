@@ -33,3 +33,25 @@ test('tsc reports a missing attribute type at its place in the .dynamo file', as
     "missing-type.dynamo(7,16): error TS2304: Cannot find name 'EntityDefinition'.",
   ]);
 }, 60_000);
+
+/** How `tsc` shows a broken rule: as a call that takes nothing, with the rule's message. */
+const rule = (place: string, message: string) =>
+  `rules.dynamo${place}: error TS2345: Argument of type '"${message}"' is not assignable to parameter of type 'never'.`;
+
+test('tsc reports each checking rule at its place in the .dynamo file', async () => {
+  expect(await errors('rules')).toEqual([
+    rule('(9,19)', '`nickname` is optional, so it can only be part of a sparse index'),
+    rule('(9,34)', "`joined` is opaque, so it can't be part of a key"),
+    // `nickname` in the sparse GSI2 is fine, and so is a query on it.
+    rule('(13,38)', "`ADMIN#` can never match key's sort key, `MEMBER#{userId}`"),
+    rule('(14,9)', "`get` is an operation, so it can't name a query"),
+    rule('(15,9)', 'inGroup needs the parameter `groupId`'),
+    rule('(16,26)', "`userId` isn't used by members"),
+    rule('(17,39)', "`OWNER#` to `OWNER#~` can never match key's sort key, `MEMBER#{userId}`"),
+    "rules.dynamo(23,18): error TS2551: Property 'groupd' does not exist on type 'Group'. Did you mean 'groupId'?",
+    rule('(24,28)', 'Group has no GSI1'),
+    rule('(32,39)', "`VALUE#{date}` can never match key's sort key, `PRICE#{date}`"),
+    "rules.dynamo(33,48): error TS2551: Property 'dat' does not exist on type 'Price'. Did you mean 'date'?",
+    rule('(34,26)', "`colour` isn't used by bySymbol"),
+  ]);
+}, 60_000);
