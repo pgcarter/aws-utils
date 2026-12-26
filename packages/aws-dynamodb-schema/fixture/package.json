@@ -17,6 +17,8 @@
     "@bm8/aws-dynamodb-schema": "workspace:*",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   }
 }
