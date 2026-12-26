@@ -5,13 +5,14 @@
   "version": "1.0.0",
   "publisher": "bm8",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pgcarter/aws-utils.git",
+    "directory": "packages/aws-dynamodb-schema/highlighting"
+  },
   "engines": {
     "vscode": "^1.80.0"
   },
-  "files": [
-    "language-configuration.json",
-    "syntaxes"
-  ],
   "categories": [
     "Programming Languages"
   ],

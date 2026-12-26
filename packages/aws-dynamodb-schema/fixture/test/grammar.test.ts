@@ -1,6 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { loadWASM, OnigScanner, OnigString } from 'vscode-oniguruma';
 import { INITIAL, Registry, parseRawGrammar } from 'vscode-textmate';
 import { beforeAll, expect, test } from 'vitest';
@@ -8,7 +12,8 @@ import { beforeAll, expect, test } from 'vitest';
 const require = createRequire(import.meta.url);
 // What an editor imports: the package's highlighting folder, a VS Code extension.
 const extension = fileURLToPath(new URL('../node_modules/@bm8/aws-dynamodb-schema/highlighting/', import.meta.url));
-const schema = readFileSync(fileURLToPath(new URL('../src/table.dynamo', import.meta.url)), 'utf8');
+const manifest = JSON.parse(readFileSync(`${extension}package.json`, 'utf8'));
+const lines = readFileSync(fileURLToPath(new URL('../src/table.dynamo', import.meta.url)), 'utf8').split('\n');
 
 interface Token {
   line: number;
@@ -21,7 +26,6 @@ let tokens: Token[];
 
 beforeAll(async () => {
   await loadWASM(readFileSync(require.resolve('vscode-oniguruma/release/onig.wasm')).buffer);
-  const manifest = JSON.parse(readFileSync(`${extension}package.json`, 'utf8'));
   const [contributed] = manifest.contributes.grammars;
   const registry = new Registry({
     onigLib: Promise.resolve({
@@ -36,7 +40,7 @@ beforeAll(async () => {
   const grammar = (await registry.loadGrammar(contributed.scopeName))!;
   tokens = [];
   let state = INITIAL;
-  for (const [i, line] of schema.split('\n').entries()) {
+  for (const [i, line] of lines.entries()) {
     const result = grammar.tokenizeLine(line, state);
     for (const token of result.tokens) {
       const text = line.slice(token.startIndex, token.endIndex);
@@ -50,7 +54,6 @@ beforeAll(async () => {
 const colouring = (scopes: string[]) => scopes.filter((scope) => scope !== 'source.dynamo' && !scope.startsWith('meta.'));
 
 test('the extension claims .dynamo files', () => {
-  const manifest = JSON.parse(readFileSync(`${extension}package.json`, 'utf8'));
   expect(manifest.contributes.languages).toEqual([expect.objectContaining({ id: 'dynamo', extensions: ['.dynamo'] })]);
   expect(manifest.contributes.grammars).toEqual([expect.objectContaining({ language: 'dynamo', scopeName: 'source.dynamo' })]);
 });
@@ -62,11 +65,10 @@ test('nothing in the fixture schema is left uncoloured', () => {
   expect(uncoloured).toEqual([]);
 });
 
-/** The scopes of each token in `text`, found on the first line containing `on` (or `text`). */
-const scopesOf = (text: string, on = text) => {
-  const lines = schema.split('\n');
-  const index = lines.findIndex((line) => line.includes(on));
-  const start = lines[index]!.indexOf(text, lines[index]!.indexOf(on)) + 1;
+/** The scopes of each token in `text`, on the first line containing `lineContaining`, after that part of it. */
+const scopesOf = (text: string, lineContaining = text) => {
+  const index = lines.findIndex((line) => line.includes(lineContaining));
+  const start = lines[index]!.indexOf(text, lines[index]!.indexOf(lineContaining)) + 1;
   return tokens
     .filter(({ line, column, text: t }) => line === index + 1 && column < start + text.length && column + t.length > start)
     .map(({ scopes }) => colouring(scopes).join(' '));
@@ -102,8 +104,22 @@ test.each<[string, string, string?]>([
   ['between', 'keyword.control', 'query upTo'],
   ['and', 'keyword.control', 'query upTo'],
   ['~', 'string.unquoted', 'GSI2 between'],
-])('%s is coloured as %s', (text, scope, on) => {
-  const scopes = scopesOf(text, on);
+])('%s is coloured as %s', (text, scope, lineContaining) => {
+  const scopes = scopesOf(text, lineContaining);
   expect(scopes.length).toBeGreaterThan(0);
   for (const found of scopes) expect(found).toContain(scope);
+});
+
+test('the extension packages for VS Code as the README says', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'dynamo-vsix-'));
+  try {
+    const vsix = join(out, 'dynamo-schema.vsix');
+    await promisify(execFile)(process.execPath, [require.resolve('@vscode/vsce/vsce'), 'package', '--skip-license', '--out', vsix], { cwd: extension });
+    const { stdout } = await promisify(execFile)('unzip', ['-Z1', vsix]);
+    expect(stdout.split('\n')).toEqual(
+      expect.arrayContaining(['extension/package.json', 'extension/language-configuration.json', 'extension/syntaxes/dynamo.tmLanguage.json']),
+    );
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });

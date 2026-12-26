@@ -101,7 +101,7 @@
           "name": "punctuation.definition.block.begin.dynamo"
         }
       },
-      "end": "^\\s*(\\})",
+      "end": "^\\s*(\\})|^(?=\\s*entity\\s)",
       "endCaptures": {
         "1": {
           "name": "punctuation.definition.block.end.dynamo"
@@ -140,7 +140,7 @@
         },
         {
           "name": "keyword.other.key.dynamo",
-          "match": "\\b(pk|sk)\\b"
+          "match": "(?<=\\s)(pk|sk)(?=\\s|$)"
         },
         {
           "include": "#template"
@@ -189,16 +189,19 @@
           ]
         },
         {
-          "name": "keyword.operator.assignment.dynamo",
-          "match": "="
-        },
-        {
-          "name": "keyword.other.index.dynamo",
-          "match": "\\b(key|GSI\\d+)\\b"
+          "match": "(=)(?:\\s*(key|GSI\\d+)(?=\\s|$))?",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.assignment.dynamo"
+            },
+            "2": {
+              "name": "keyword.other.index.dynamo"
+            }
+          }
         },
         {
           "name": "keyword.control.condition.dynamo",
-          "match": "\\b(begins|equals|between|and)\\b"
+          "match": "(?<=\\s)(begins|equals|between|and)(?=\\s|$)"
         },
         {
           "include": "#template"

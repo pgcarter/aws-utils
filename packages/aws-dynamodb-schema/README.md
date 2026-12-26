@@ -111,7 +111,7 @@ npx @vscode/vsce package --out ~/dynamo-schema.vsix
 code --install-extension ~/dynamo-schema.vsix --force
 ```
 
-Hover, completion and the other features above come from the TypeScript 7 language server, as in any editor that uses it.
+That gives highlighting. Hover, completion and the other features above need VS Code to run TypeScript 7.1's language server rather than its bundled TypeScript.
 
 ## Runtime: loading `.dynamo` files
 
