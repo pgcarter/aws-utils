@@ -110,3 +110,31 @@ For a command that starts Node itself, such as the migrate CLI, pass it in `NODE
 ```sh
 NODE_OPTIONS='--import @bm8/aws-dynamodb-schema/register --import tsx' dynamodb-migrate up
 ```
+
+## Checking a schema: `dynamo check`
+
+`dynamo check` checks a `.dynamo` file without TypeScript, for CI or a pre-deploy step:
+
+```sh
+dynamo check src/table.dynamo
+```
+
+It reports two kinds of problem on stderr, one a line, as `file:line:column: severity: message`:
+
+- **Errors**: syntax errors, and the broken rules `tsc` reports (see above), plus those only `defineEntity` checks, such as an attribute named like one the library manages (`createdAt`, `GSI1PK` and so on), which is reported at the entity's name.
+- **Warnings**: places where entities can share items. Two entities whose table keys can be equal, so an item of one can overwrite an item of the other, are reported at the later one's `key` line. A query that can return another entity's items is reported at the query's name:
+
+  ```
+  table.dynamo:12:3: warning: Share's key can be the same as Profile's, so either can overwrite the other
+  table.dynamo:13:9: warning: forUser can return Profile items too
+  ```
+
+  Entities sometimes share keys or queries on purpose, so warnings don't fail the check.
+
+It then prints a summary on stdout, and exits with `1` if there are errors, or `0` if there are only warnings or none. A usage mistake exits with `2`.
+
+What it can't check:
+
+- **Attribute types.** It doesn't run TypeScript, so a type that doesn't exist, or an `import type` line naming something its module doesn't export, is checked only by `tsc --runExternalCode`.
+- **Values with `#` in them.** The overlap check assumes every placeholder's value is non-empty and contains no `#`, the usual separator between a key's parts. With that, `USER#{userId}` and `USER#{userId}#SETTINGS` can't be equal, and `{shareId}` can never be `SETTING#…`. A value that breaks the assumption can make entities overlap where no warning was given.
+- **Entities with errors.** The overlap check skips an entity with an error, as its keys and queries may not be what was meant. Fix the errors, then check again for warnings.

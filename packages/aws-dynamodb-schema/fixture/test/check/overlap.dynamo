@@ -1,0 +1,53 @@
+entity Profile "PROFILE" {
+  userId  string
+
+  key  pk USER#{userId}  sk PROFILE
+  query profile(userId) = key equals PROFILE
+}
+
+entity Share "SHARE" {
+  userId   string
+  shareId  string
+
+  key  pk USER#{userId}  sk {shareId}
+  query forUser(userId) = key
+}
+
+// No overlap: a value has no `#`, so `{shareId}` is never `SETTING#…`.
+entity Setting "SETTING" {
+  userId  string
+  name    string
+
+  key  pk USER#{userId}  sk SETTING#{name}
+  query all(userId) = key begins SETTING#
+}
+
+entity Order "ORDER" {
+  orderId  string
+  userId   string
+  placed   string
+
+  key   pk ORDER#{orderId}  sk ORDER
+  GSI1  pk USER#{userId}  sk ORDER#{placed}
+  query since(userId, placed) = GSI1 between ORDER#{placed} and ORDER#~
+}
+
+entity Payment "PAYMENT" {
+  paymentId  string
+  userId     string
+  paidAt     string
+
+  key   pk PAYMENT#{paymentId}  sk PAYMENT
+  GSI1  pk USER#{userId}  sk ORDER#{paidAt}
+}
+
+// No overlap: `REFUND#…` sorts after `ORDER#~`, and Order's GSI1 sort keys aren't `REFUND#…`.
+entity Refund "REFUND" {
+  refundId  string
+  userId    string
+  made      string
+
+  key   pk REFUND#{refundId}  sk REFUND
+  GSI1  pk USER#{userId}  sk REFUND#{made}
+  query since(userId, made) = GSI1 between REFUND#{made} and REFUND#~
+}
