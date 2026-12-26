@@ -40,6 +40,9 @@
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist *.tsbuildinfo"
   },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.693.0"
+  },
   "peerDependencies": {
     "@bm8/aws-dynamodb": "workspace:^"
   },

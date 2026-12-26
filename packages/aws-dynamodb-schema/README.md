@@ -138,3 +138,44 @@ What it can't check:
 - **Attribute types.** It doesn't run TypeScript, so a type that doesn't exist, or an `import type` line naming something its module doesn't export, is checked only by `tsc --runExternalCode`.
 - **Values with `#` in them.** The overlap check assumes every placeholder's value is non-empty and contains no `#`, the usual separator between a key's parts. With that, `USER#{userId}` and `USER#{userId}#SETTINGS` can't be equal, and `{shareId}` can never be `SETTING#…`. A value that breaks the assumption can make entities overlap where no warning was given.
 - **Entities with errors.** The overlap check skips an entity with an error, as its keys and queries may not be what was meant. Fix the errors, then check again for warnings.
+
+## Publishing a schema: `dynamo sync`
+
+`dynamo sync` publishes a schema to the table's `DB_METADATA` partition, as [`syncMetadata`](../aws-dynamodb#describing-the-table) does, in one deploy step with no script:
+
+```sh
+dynamo sync src/table.dynamo --table app-table --actor deploy-workflow
+```
+
+| Option | |
+| --- | --- |
+| `--table <name>` | The table to describe. Required. |
+| `--actor <id>` | Recorded as `syncedBy: { id }` on the `TABLE` item. Defaults to `<username>@<hostname>`, as for `dynamodb-migrate`. |
+| `--endpoint <url>` | Another DynamoDB endpoint, such as DynamoDB Local. |
+| `--prune` | Remove metadata for entities that aren't in the file. |
+
+It runs `dynamo check` first. With an error, it writes nothing and exits with `1`. Warnings are shown but don't stop it. It then prints each item it wrote and removed.
+
+The region and credentials come from the environment, as for any AWS SDK client (`AWS_REGION`, `AWS_PROFILE` and so on). It needs Query, PutItem and DeleteItem on the table.
+
+Without `--prune`, a table that describes an entity the file doesn't have isn't changed. `dynamo sync` lists the `ENTITY#` items it would remove, writes nothing, and exits with `1`:
+
+```
+app-table has metadata for entities that aren't in src/table.dynamo:
+  ENTITY#LEGACY
+Nothing was written. Pass --prune to remove them.
+```
+
+Pass `--prune` once you've checked those entities are gone. Index metadata isn't guarded the same way: an `INDEX#` item for an index no entity uses any more is removed with or without `--prune`.
+
+**A table that also has hand-written entities** (`defineEntity` calls in TypeScript) shouldn't use `dynamo sync`: it knows only the file's entities, so without `--prune` it refuses every time, and with it, it removes the others' metadata. Call `syncMetadata` from a script with all of them instead:
+
+```ts
+import { syncMetadata } from '@bm8/aws-dynamodb';
+import schemaEntities from './table.dynamo';
+import { handwrittenEntities } from './entities.js';
+
+await syncMetadata({ tableName, entities: { ...schemaEntities, ...handwrittenEntities }, getActor });
+```
+
+Run the script with the [loader](#runtime-loading-dynamo-files), such as `tsx --import @bm8/aws-dynamodb-schema/register sync-metadata.ts`.

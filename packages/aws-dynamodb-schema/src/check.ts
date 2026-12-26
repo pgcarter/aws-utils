@@ -1,4 +1,4 @@
-import { defineEntity, type EntityConfig } from '@bm8/aws-dynamodb';
+import { defineEntity, type Entities, type EntityConfig, type EntityDefinition } from '@bm8/aws-dynamodb';
 import { compileEntity } from './compile.js';
 import { overlaps } from './overlap.js';
 import { parse, position, type SchemaError, type SchemaNode } from './parse.js';
@@ -12,12 +12,15 @@ export interface Finding extends SchemaError {
 export interface CheckResult {
   schema: SchemaNode;
   findings: Finding[];
+  /** The definitions of the entities without errors, by name, as the file loads them. */
+  definitions: Entities;
 }
 
 /** Checks a schema's syntax and rules, as the mapper does, without TypeScript. */
 export const check = (source: string): CheckResult => {
   const schema = parse(source);
   const findings: Finding[] = schema.errors.map((error) => ({ ...error, severity: 'error' }));
+  const definitions: Entities = {};
   // After a syntax error an entity can be missing its key, so its rules can't be checked.
   if (!schema.errors.some((error) => !error.recovered)) {
     const clean = [];
@@ -35,7 +38,7 @@ export const check = (source: string): CheckResult => {
       const { type, config } = compileEntity(entity);
       try {
         // Its types check a config written out in full, which this one isn't.
-        (defineEntity as (type: string, config: EntityConfig) => unknown)(type, config);
+        definitions[entity.name.text] = (defineEntity as (type: string, config: EntityConfig) => EntityDefinition)(type, config);
       } catch (error) {
         const message = (error as Error).message.replace(/^defineEntity: /, '');
         findings.push({ message, start: entity.name.start, length: entity.name.text.length, severity: 'error' });
@@ -46,7 +49,7 @@ export const check = (source: string): CheckResult => {
     // Only between entities without errors: a broken one's keys and queries may not be what was meant.
     for (const overlap of overlaps(clean)) findings.push({ ...overlap, severity: 'warning' });
   }
-  return { schema, findings: findings.sort((a, b) => a.start - b.start) };
+  return { schema, findings: findings.sort((a, b) => a.start - b.start), definitions };
 };
 
 /** Findings as `file:line:column: severity: message`, one a line, in source order. */
