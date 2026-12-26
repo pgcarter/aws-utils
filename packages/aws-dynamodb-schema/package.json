@@ -1,7 +1,6 @@
 {
   "name": "@bm8/aws-dynamodb-schema",
   "version": "0.5.0",
-  "private": true,
   "type": "module",
   "bin": {
     "dynamo": "./dist/cli.js"
@@ -42,12 +41,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.693.0"
-  },
-  "peerDependencies": {
-    "@bm8/aws-dynamodb": "workspace:^"
-  },
-  "devDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.693.0",
     "@bm8/aws-dynamodb": "workspace:*"
   },
   "publishConfig": {
