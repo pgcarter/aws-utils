@@ -13,6 +13,7 @@ Built while following the [Claude Code for Real Engineers](https://res.cloudinar
 | [`@bm8/aws-dynamodb`](./packages/aws-dynamodb/README.md) | Single-table DynamoDB client that builds every key: typed entities, named queries, conditions and transactions. |
 | [`@bm8/aws-dynamodb-streams`](./packages/aws-dynamodb-streams/README.md) | Typed DynamoDB Streams record processor for entities defined with `@bm8/aws-dynamodb`. |
 | [`@bm8/aws-dynamodb-migrate`](./packages/aws-dynamodb-migrate/README.md) | Flyway-style, ordered, run-once data migrations for tables built with `@bm8/aws-dynamodb`. |
+| [`@bm8/aws-dynamodb-schema`](./packages/aws-dynamodb-schema/README.md) | Describe a table in a `.dynamo` file and import it for a typed `@bm8/aws-dynamodb` client, with no generated files. |
 | `@bm8/aws-core` | Shared utilities used across the other packages. |
 
 ## Requirements

@@ -1,6 +1,6 @@
 # @bm8/aws-dynamodb-schema
 
-Describe a single-table DynamoDB design in a `.dynamo` file, then import it to get a typed [`@bm8/aws-dynamodb`](../aws-dynamodb) client, with no generated files.
+Describe a single-table DynamoDB design in a `.dynamo` file, then import it to get a typed [`@bm8/aws-dynamodb`](../aws-dynamodb/README.md) client, with no generated files.
 
 ```
 /// A user's membership of a watchlist group, listed under the user in GSI1
@@ -26,6 +26,26 @@ const memberships: WatchlistGroupMembership[] = await db.WatchlistGroupMembershi
 ```
 
 The default export is the entities map, the same value hand-written `defineEntity` calls would give. Each entity's row type is a named export.
+
+The [language reference](docs/language.md) covers every construct, with examples. [ADR-0001](docs/adr/0001-a-schema-language-compiled-to-public-definitions.md) explains why there's a language, and why it's a package of its own.
+
+## Setup
+
+```sh
+pnpm add @bm8/aws-dynamodb
+pnpm add -D @bm8/aws-dynamodb-schema typescript@^7.1
+```
+
+A development dependency suits code that's bundled or tested with the plugins. Code that runs with the Node loader, `--import @bm8/aws-dynamodb-schema/register`, in production needs it as a regular dependency.
+
+Then:
+
+1. Add the content mapper to `tsconfig.json`, and run `tsc` with `--runExternalCode`, so TypeScript types `.dynamo` imports: see [Types](#types-the-typescript-content-mapper).
+2. Add the loader for each tool that runs your code: Vite or Vitest, esbuild, or Node and `tsx`. See [Runtime](#runtime-loading-dynamo-files).
+3. Set up your editor: see [Editor support](#editor-support).
+4. Optionally, run `dynamo check` in CI and `dynamo sync` when you deploy: see [Checking a schema](#checking-a-schema-dynamo-check) and [Publishing a schema](#publishing-a-schema-dynamo-sync).
+
+Projects without TypeScript 7.1 can keep writing `defineEntity` calls. The two can be mixed in one table, and a schema can be moved off `.dynamo` by writing its definitions out by hand.
 
 ## Types: the TypeScript content mapper
 
@@ -178,7 +198,7 @@ What it can't check:
 
 ## Publishing a schema: `dynamo sync`
 
-`dynamo sync` publishes a schema to the table's `DB_METADATA` partition, as [`syncMetadata`](../aws-dynamodb#describing-the-table) does, in one deploy step with no script:
+`dynamo sync` publishes a schema to the table's `DB_METADATA` partition, as [`syncMetadata`](../aws-dynamodb/README.md#describing-the-table) does, in one deploy step with no script:
 
 ```sh
 dynamo sync src/table.dynamo --table app-table --actor deploy-workflow
@@ -216,3 +236,14 @@ await syncMetadata({ tableName, entities: { ...schemaEntities, ...handwrittenEnt
 ```
 
 Run the script with the [loader](#runtime-loading-dynamo-files), such as `tsx --import @bm8/aws-dynamodb-schema/register sync-metadata.ts`.
+
+## Limits
+
+- Typing a `.dynamo` import needs TypeScript 7.1 or later and `--runExternalCode`. Without them, use hand-written definitions.
+- One file describes one table, and a `.dynamo` file can't import another. Its `import type` lines import TypeScript types only.
+- `dynamo check` and `dynamo sync` take one file at a time.
+- The language describes the table, not the calls: updates, conditions and transactions are written with the client.
+- Publishing a library whose type declarations refer to `.dynamo` files isn't supported, as its users' TypeScript wouldn't run the mapper. Hand-write a library's definitions.
+- Webpack, Rollup without Vite, and Bun have no loader.
+- There's no formatter, and the editor extension isn't on the VS Code or JetBrains marketplaces.
+- Editor limits are listed under [Editor support](#editor-support), and what `dynamo check` can't check under [Checking a schema](#checking-a-schema-dynamo-check).
