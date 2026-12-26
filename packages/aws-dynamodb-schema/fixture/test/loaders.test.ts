@@ -10,6 +10,8 @@ import { makeDb } from './client.js';
 
 const fixture = fileURLToPath(new URL('..', import.meta.url));
 const bin = (name: string) => fileURLToPath(new URL(`../node_modules/.bin/${name}`, import.meta.url));
+// pnpm links a workspace package's bin at install, before its dist is built, so CI has no .bin link for it.
+const migrateCli = fileURLToPath(new URL('../node_modules/@bm8/aws-dynamodb-migrate/dist/cli/bin.js', import.meta.url));
 const printScript = 'test/loaders/print.ts';
 const nodeLoader = '@bm8/aws-dynamodb-schema/register';
 const brokenSchema = 'test/broken/empty-placeholder.dynamo';
@@ -60,7 +62,7 @@ test('tsx gives the same definitions as writing them by hand', async () => {
 });
 
 test('the migrate CLI loads the same definitions from its config, and runs migrations with them', async () => {
-  const output = await run(bin('dynamodb-migrate'), ['up', '--config', 'test/loaders/dynamodb-migrate.config.ts'], {
+  const output = await run(process.execPath, [migrateCli, 'up', '--config', 'test/loaders/dynamodb-migrate.config.ts'], {
     NODE_OPTIONS: `--import ${nodeLoader} --import tsx`,
   });
   // The migration prints the definitions it imported, as one line of JSON.
