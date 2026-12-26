@@ -12,6 +12,7 @@
     "@bm8/aws-dynamodb": "workspace:*"
   },
   "devDependencies": {
+    "@aws-sdk/lib-dynamodb": "^3.693.0",
     "@bm8/aws-dynamodb-migrate": "workspace:*",
     "@bm8/aws-dynamodb-schema": "workspace:*",
     "esbuild": "^0.28.2",
