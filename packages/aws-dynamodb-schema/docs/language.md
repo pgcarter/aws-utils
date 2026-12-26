@@ -1,6 +1,6 @@
 # The `.dynamo` language
 
-A `.dynamo` file describes the entities of one DynamoDB table: their attributes, their keys, the indexes they're in and the queries that read them. It compiles to the definitions `defineEntity` takes in [`@bm8/aws-dynamodb`](../../aws-dynamodb#defining-entities), so each construct here has a counterpart there.
+A `.dynamo` file describes the entities of one DynamoDB table: their attributes, their keys, the indexes they're in and the queries that read them. It compiles to the definitions `defineEntity` takes in [`@bm8/aws-dynamodb`](../../aws-dynamodb/README.md#defining-entities), so each construct here has a counterpart there.
 
 ```
 import type { Holding } from './types'
@@ -35,7 +35,7 @@ entity Valuation "VALUATION" noaudit {
 
 Each line is one statement: an import, an entity's first line, an attribute, a key or index, a query, or the `}` that closes an entity. A statement can't span lines, and a line can't hold two statements. Blank lines and indentation don't matter.
 
-A mistake is reported for its line, and reading goes on at the next one, so one typo doesn't hide the rest of the file's mistakes.
+A mistake is reported for its line, and reading goes on at the next one, so one typo doesn't hide the rest of the file's mistakes. The exception is an entity's first line: if it can't be read, the entity's body is skipped up to its `}`, and mistakes in it are reported once the first line is fixed.
 
 ## Comments
 
@@ -51,7 +51,7 @@ entity Valuation "VALUATION" {
 }
 ```
 
-An entity's doc comment becomes its `description` in the definition and in [the table's metadata](../../aws-dynamodb#describing-the-table). Editors using the TypeScript 7 language server show it on hover over the name in the `.dynamo` file.
+An entity's doc comment becomes its `description` in the definition and in [the table's metadata](../../aws-dynamodb/README.md#describing-the-table). Editors using the TypeScript 7 language server show it on hover over the name in the `.dynamo` file.
 
 `//` starts a plain comment, on a line of its own or after a statement. It runs to the end of the line, and is ignored:
 
@@ -89,7 +89,7 @@ An entity starts with `entity`, its name, its type and `{`, on one line, and end
 - **The name** is the entity's name on the client, `db.WatchlistGroup`, and its row type's name, `import { type WatchlistGroup } from './table.dynamo'`. It's PascalCase: a capital letter, then letters and digits.
 - **The type** is stored in every item's `type` attribute, and names the entity in the table's metadata. It's in double quotes, in upper case: capital letters, digits and `_`, starting with a letter.
 
-An entity's name is unique in the file. Give each entity its own type too, and don't use `DB_METADATA`, which is the type and partition key of [the table's metadata](../../aws-dynamodb#describing-the-table).
+An entity's name is unique in the file. Give each entity its own type too, and don't use `DB_METADATA`, which is the type and partition key of [the table's metadata](../../aws-dynamodb/README.md#describing-the-table).
 
 ### `noaudit`
 
@@ -129,7 +129,11 @@ An optional attribute can be missing from an item, and is `deletedAt?: string` i
 
 Names the library manages can't be used: `PK`, `SK`, `GSI1PK`, `GSI1SK`, `GSI2PK`, `GSI2SK`, `type`, and, unless the entity is `noaudit`, `createdAt`, `createdBy`, `modifiedAt` and `modifiedBy`.
 
-An attribute can be called `key`, as long as its type doesn't start with `pk`.
+A line is read as an attribute only if it isn't another statement, so a few names need care:
+
+- `key` is fine, unless the type's first word is `pk`.
+- `query` is fine, unless the type contains `(` or `=`.
+- `entity`, `import`, and `GSI` followed by a number can't be attribute names.
 
 ### Types
 
@@ -232,7 +236,7 @@ A condition's bounds are [templates](#templates), and can use placeholders too. 
 
 The parameters are exactly the attributes the query needs: those in the index's partition key template, and those in the condition. Each one is an attribute of the entity, and a caller always gives it, so it can be an optional attribute. Its order doesn't matter, as the client method takes them as an object.
 
-A query's name can't be one of the client's operations: `get`, `create`, `upsert`, `update` or `delete`. Each query also gets a `.page()` form, which reads a page at a time; see [Queries](../../aws-dynamodb#queries) in the client's README.
+A query's name can't be one of the client's operations: `get`, `create`, `upsert`, `update` or `delete`. Each query also gets a `.page()` form, which reads a page at a time; see [Queries](../../aws-dynamodb/README.md#queries) in the client's README.
 
 Queries aren't filtered by entity type: they return every item that matches the key, whichever entity it belongs to. `dynamo check` warns about a query that can return another entity's items.
 
@@ -259,4 +263,4 @@ table.dynamo:4:10: error: Expected a type after `ownerId`, like `ownerId string`
 table.dynamo:6:8: error: Expected `pk` and the partition key template
 ```
 
-While a file has a syntax error, TypeScript reports nothing else about it, as with a syntax error in a `.ts` file, and the loaders refuse to load it. An empty placeholder, `{}`, is the one exception: the rest of the file is still checked, so that completion inside the braces offers the entity's attributes.
+While a file has a syntax error, TypeScript reports nothing else about it, as with a syntax error in a `.ts` file. An empty placeholder, `{}`, is the one exception: TypeScript still checks the rest of the file, so that completion inside the braces offers the entity's attributes. The loaders refuse to load a file with any syntax error, `{}` included.

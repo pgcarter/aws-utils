@@ -1,6 +1,6 @@
 # @bm8/aws-dynamodb-schema
 
-Describe a single-table DynamoDB design in a `.dynamo` file, then import it to get a typed [`@bm8/aws-dynamodb`](../aws-dynamodb) client, with no generated files.
+Describe a single-table DynamoDB design in a `.dynamo` file, then import it to get a typed [`@bm8/aws-dynamodb`](../aws-dynamodb/README.md) client, with no generated files.
 
 ```
 /// A user's membership of a watchlist group, listed under the user in GSI1
@@ -35,6 +35,8 @@ The [language reference](docs/language.md) covers every construct, with examples
 pnpm add @bm8/aws-dynamodb
 pnpm add -D @bm8/aws-dynamodb-schema typescript@^7.1
 ```
+
+A development dependency suits code that's bundled or tested with the plugins. Code that runs with the Node loader, `--import @bm8/aws-dynamodb-schema/register`, in production needs it as a regular dependency.
 
 Then:
 
@@ -196,7 +198,7 @@ What it can't check:
 
 ## Publishing a schema: `dynamo sync`
 
-`dynamo sync` publishes a schema to the table's `DB_METADATA` partition, as [`syncMetadata`](../aws-dynamodb#describing-the-table) does, in one deploy step with no script:
+`dynamo sync` publishes a schema to the table's `DB_METADATA` partition, as [`syncMetadata`](../aws-dynamodb/README.md#describing-the-table) does, in one deploy step with no script:
 
 ```sh
 dynamo sync src/table.dynamo --table app-table --actor deploy-workflow
