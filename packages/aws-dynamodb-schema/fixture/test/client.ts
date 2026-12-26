@@ -3,7 +3,7 @@ import { createDynamoClient, type Entities } from '@bm8/aws-dynamodb';
 
 export const tableName = process.env.DYNAMODB_TEST_TABLE!;
 
-const client = new DynamoDBClient({
+export const dynamoClient = new DynamoDBClient({
   endpoint: process.env.DYNAMODB_TEST_ENDPOINT!,
   region: 'local',
   credentials: { accessKeyId: 'local', secretAccessKey: 'local' },
@@ -13,4 +13,4 @@ const client = new DynamoDBClient({
 export const getActor = () => ({ id: 'tester' });
 
 export const makeDb = <E extends Entities>(entities: E) =>
-  createDynamoClient({ tableName, entities, client, getActor });
+  createDynamoClient({ tableName, entities, client: dynamoClient, getActor });

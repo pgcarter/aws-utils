@@ -54,6 +54,12 @@ export interface SchemaError {
   message: string;
   start: number;
   length: number;
+  /**
+   * Set when the statement was read anyway, so the schema can still be typed.
+   * An empty placeholder is, as `{}` is typed on the way to `{name}`, and
+   * completion inside it needs the entity's attributes.
+   */
+  recovered?: true;
 }
 
 export interface SchemaNode {
@@ -62,6 +68,10 @@ export interface SchemaNode {
   entities: EntityNode[];
   errors: SchemaError[];
 }
+
+/** A query condition's templates: one, two for `between`, or none. */
+export const conditionTemplates = ({ condition }: QueryNode): TemplateNode[] =>
+  !condition ? [] : condition.kind === 'between' ? [condition.from, condition.to] : [condition.template];
 
 const ENTITY_EXAMPLE = '`entity WatchlistGroup "WATCHLIST_GROUP" {`';
 const IDENTIFIER = /^[A-Za-z_]\w*$/;
@@ -122,6 +132,9 @@ class Words {
   };
 }
 
+const PLACEHOLDER_NAME_EXPECTED = 'Expected an attribute name inside `{}`';
+
+/** A template's placeholders. An empty one is kept, with no text, for `parse` to report. */
 const template = (token: Token): TemplateNode => {
   const placeholders: Token[] = [];
   let open: number | undefined;
@@ -133,8 +146,8 @@ const template = (token: Token): TemplateNode => {
     } else if (char === '}') {
       if (open === undefined) throw new Expected('Expected `{` before `}`: a placeholder is written `{attribute}`', at);
       const name = { text: token.text.slice(open + 1, i), start: token.start + open + 1 };
-      if (!IDENTIFIER.test(name.text)) {
-        throw new Expected('Expected an attribute name inside `{}`', { ...name, start: token.start + open });
+      if (name.text !== '' && !IDENTIFIER.test(name.text)) {
+        throw new Expected(PLACEHOLDER_NAME_EXPECTED, { ...name, start: token.start + open });
       }
       placeholders.push(name);
       open = undefined;
@@ -275,6 +288,11 @@ export const parse = (source: string): SchemaNode => {
   const schema: SchemaNode = { imports: [], entities: [], errors: [] };
   const fail = (message: string, at: Token) =>
     schema.errors.push({ message, start: at.start, length: at.text.length });
+  const failEmptyPlaceholders = (templates: TemplateNode[]) => {
+    for (const { start, text } of templates.flatMap(({ placeholders }) => placeholders)) {
+      if (text === '') schema.errors.push({ message: PLACEHOLDER_NAME_EXPECTED, start: start - 1, length: 2, recovered: true });
+    }
+  };
   let entity: EntityNode | undefined;
   let doc: string[] = [];
   let lineStart = 0;
@@ -315,6 +333,9 @@ export const parse = (source: string): SchemaNode => {
           close();
         }
         entity = entityHeader(line, start, lineDoc);
+      } else if (first.text === 'import' && schema.entities.length) {
+        // Imports come first, so the TypeScript the schema stands for keeps the source's order.
+        words.fail('Expected `import type` lines before the first entity');
       } else if (skipping) {
         if (text === '}') skipping = false;
       } else if (!entity) {
@@ -325,11 +346,14 @@ export const parse = (source: string): SchemaNode => {
         close();
       } else if (isKeyLine(text)) {
         const node = keyLine(words);
+        failEmptyPlaceholders([node.PK, node.SK]);
         if (node.index.text !== 'key') entity.indexes.push(node);
         else if (entity.key) fail(`\`key\` is already defined in ${entity.name.text}`, node.index);
         else entity.key = node;
       } else if (first.text === 'query' && /[(=]/.test(text)) {
-        entity.queries.push(queryLine(line, start, lineDoc));
+        const query = queryLine(line, start, lineDoc);
+        failEmptyPlaceholders(conditionTemplates(query));
+        entity.queries.push(query);
       } else {
         entity.attributes.push(attributeLine(line, words, lineDoc));
       }

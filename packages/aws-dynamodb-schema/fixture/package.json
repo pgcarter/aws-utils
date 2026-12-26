@@ -5,13 +5,17 @@
   "description": "An app that uses the built @bm8/aws-dynamodb-schema as a consumer would. Build the workspace before testing.",
   "scripts": {
     "test": "vitest run",
-    "typecheck:tests": "tsc --noEmit"
+    "typecheck:tests": "tsc --noEmit --runExternalCode"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.693.0",
     "@bm8/aws-dynamodb": "workspace:*"
   },
   "devDependencies": {
-    "@bm8/aws-dynamodb-schema": "workspace:*"
+    "@bm8/aws-dynamodb-migrate": "workspace:*",
+    "@bm8/aws-dynamodb-schema": "workspace:*",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }

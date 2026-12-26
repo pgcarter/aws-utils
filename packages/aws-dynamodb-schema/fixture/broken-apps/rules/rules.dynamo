@@ -1,0 +1,35 @@
+entity Member "MEMBER" {
+  groupId    string
+  userId     string
+  nickname?  string
+  joined     Date
+  role       "owner" | "member"
+
+  key    pk GROUP#{groupId}  sk MEMBER#{userId}
+  GSI1   pk NICK#{nickname}  sk {joined}
+  GSI2?  pk NICKNAME#{nickname}  sk {role}
+
+  query byNickname(nickname) = GSI2
+  query admins(groupId) = key begins ADMIN#
+  query get(groupId) = key
+  query inGroup() = key
+  query members(groupId, userId) = key begins MEMBER#
+  query owners(groupId) = key between OWNER# and OWNER#~
+}
+
+entity Group "GROUP" {
+  groupId  string
+
+  key  pk GROUP#{groupd}  sk GROUP
+  query byOwner(groupId) = GSI1
+}
+
+entity Price "PRICE" {
+  symbol  string
+  date    string
+
+  key  pk LISTING#{symbol}  sk PRICE#{date}
+  query on(symbol, date) = key equals VALUE#{date}
+  query since(symbol, dat) = key begins PRICE#{dat}
+  query bySymbol(symbol, colour) = key
+}

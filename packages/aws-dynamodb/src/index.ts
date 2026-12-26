@@ -20,6 +20,7 @@ export {
   type IndexTemplates,
   type KeyTemplates,
   type NamedQuery,
+  OPERATION_NAMES,
   opaque,
   type Opaque,
   type QueryConfig,
@@ -29,5 +30,6 @@ export { conditionFailureIndexes, isConditionFailure } from './failures.js';
 export type { EntityQueries, Page, PageOptions, QueryOptions } from './queries.js';
 export { recoverKeyAttributes } from './recover.js';
 export type { StoredRow } from './rows.js';
+export { canMatchSortKey } from './sortKeyMatch.js';
 export { syncMetadata, type SyncMetadataOptions, type SyncMetadataResult } from './syncMetadata.js';
 export type { TransactClient, TransactOperation, TransactOperations } from './transact.js';

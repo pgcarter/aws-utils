@@ -25,7 +25,7 @@ const literalValue = (literal: string): string | number | boolean =>
  * Simple types and unions of literals are described exactly; any other
  * TypeScript type is opaque, keeping its text for the metadata.
  */
-const attributeType = (text: string): AttributeDefinition['type'] => {
+export const attributeType = (text: string): AttributeDefinition['type'] => {
   if (text === 'string' || text === 'number' || text === 'boolean') return text;
   if (LITERAL_UNION.test(text)) {
     return { oneOf: [...text.matchAll(new RegExp(LITERAL, 'g'))].map(([literal]) => literalValue(literal)) };
@@ -51,7 +51,7 @@ const query = ({ index, condition }: QueryNode): QueryConfig => {
   return { ...on, [condition.kind]: condition.template.text } as QueryConfig;
 };
 
-const entity = ({ name, type, audit, doc, attributes, key, indexes, queries }: EntityNode): CompiledEntity => ({
+export const compileEntity = ({ name, type, audit, doc, attributes, key, indexes, queries }: EntityNode): CompiledEntity => ({
   name: name.text,
   type: type.text,
   config: {
@@ -64,7 +64,7 @@ const entity = ({ name, type, audit, doc, attributes, key, indexes, queries }: E
   },
 });
 
-export const compile = (schema: SchemaNode): CompiledEntity[] => schema.entities.map(entity);
+export const compile = (schema: SchemaNode): CompiledEntity[] => schema.entities.map(compileEntity);
 
 /** The module a `.dynamo` file loads as: its entities map, built with `defineEntity`. */
 export const toModule = (schema: SchemaNode): string => {

@@ -3,9 +3,7 @@ import { handwritten } from '../src/handwritten.js';
 import entities from '../src/table.dynamo';
 import { makeDb } from './client.js';
 
-// The import is untyped until the content mapper types it, and the
-// definitions test shows it equals `handwritten`.
-const fromSchema = makeDb(entities as typeof handwritten);
+const fromSchema = makeDb(entities);
 const byHand = makeDb(handwritten);
 
 describe('a client built from a .dynamo file', () => {
@@ -64,6 +62,17 @@ describe('a client built from a .dynamo file', () => {
       const items = await viaSchema();
       expect(dates(items)).toEqual(expected);
       expect(items).toEqual(await viaHand());
+    });
+
+    test('need every parameter, as hand-written queries do, even one for an optional attribute', () => {
+      // Never called: the check is that these lines type-check.
+      const calls = () => [
+        // @ts-expect-error `source` is optional on a price, but the query needs it.
+        fromSchema.ClosingPrice.fromSource({}),
+        // @ts-expect-error The same query, defined by hand.
+        byHand.ClosingPrice.fromSource({}),
+      ];
+      expect(calls).toBeTypeOf('function');
     });
   });
 });
