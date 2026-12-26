@@ -15,8 +15,11 @@
     "@aws-sdk/lib-dynamodb": "^3.693.0",
     "@bm8/aws-dynamodb-migrate": "workspace:*",
     "@bm8/aws-dynamodb-schema": "workspace:*",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   }
 }

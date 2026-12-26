@@ -76,6 +76,43 @@ Limits:
 - Renaming an entity from a `.ts` file, at `db.WatchlistGroupMembership`, renames it in the `.dynamo` file and the client calls, but not where its row type is imported (`import { type WatchlistGroupMembership }`). `tsc` reports each of those imports, to fix by hand. Rename entities in the `.dynamo` file instead.
 - Hovering a query call in a `.ts` file shows the library's description of query methods, not the query's `///` comment.
 
+### Highlighting
+
+The package ships a TextMate grammar for `.dynamo` files in `highlighting/`, a folder laid out as a VS Code extension, which WebStorm can also import. It colours keywords, entity and attribute names, attribute types, key templates and their `{placeholders}`, queries and comments.
+
+### WebStorm
+
+WebStorm 2026.3.1 or later types `.dynamo` imports in `.ts` files.
+
+**Highlighting.** Once per project:
+
+1. Open **Settings → Editor → TextMate Bundles** and click **+**.
+2. Pick `node_modules/@bm8/aws-dynamodb-schema/highlighting` in your project, then click **OK**.
+
+If `.dynamo` files still look plain, open **Settings → Editor → File Types** and check that `*.dynamo` is under **Files supported via TextMate bundles** and no other file type.
+
+**Typed imports.** WebStorm runs the content mapper through its TypeScript 7 service, as long as that service uses your project's TypeScript:
+
+1. Open **Settings → Languages & Frameworks → TypeScript**.
+2. Set **TypeScript** to your project's `node_modules/typescript` (7.1 or later), not **Bundled**, and make sure **TypeScript language service** is ticked.
+3. Restart the service from the **Language Services** widget in the status bar.
+
+To check it worked, hover over a query call, such as `forUser` in `db.WatchlistGroupMembership.forUser(…)`: it should show the parameters it takes and the rows it returns. If the `.dynamo` import is underlined with "Cannot find module", the service isn't using TypeScript 7.1.
+
+**Limit.** WebStorm doesn't yet offer hover, go to definition, completion or rename *inside* `.dynamo` files, because it doesn't yet support language features in files from third-party content mappers ([WEB-80756](https://youtrack.jetbrains.com/issue/WEB-80756)). In the schema itself you get highlighting; `tsc --runExternalCode` and `dynamo check` report its mistakes.
+
+### VS Code
+
+Package the highlighting folder as an extension and install it, once per machine and again after upgrading this package:
+
+```sh
+cd node_modules/@bm8/aws-dynamodb-schema/highlighting
+npx @vscode/vsce package --out ~/dynamo-schema.vsix
+code --install-extension ~/dynamo-schema.vsix --force
+```
+
+That gives highlighting. Hover, completion and the other features above need VS Code to run TypeScript 7.1's language server rather than its bundled TypeScript.
+
 ## Runtime: loading `.dynamo` files
 
 Each loader turns a `.dynamo` file into the same module: a default export of its entities' definitions. A file with a syntax error fails to load, with each error's line, column and message.

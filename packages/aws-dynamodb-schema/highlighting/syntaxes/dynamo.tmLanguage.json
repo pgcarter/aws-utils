@@ -1,0 +1,355 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "DynamoDB schema",
+  "scopeName": "source.dynamo",
+  "fileTypes": [
+    "dynamo"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#import"
+    },
+    {
+      "include": "#entity"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.dynamo",
+          "match": "^\\s*(///).*$",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.dynamo"
+            }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.dynamo",
+          "match": "(//).*$",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.dynamo"
+            }
+          }
+        }
+      ]
+    },
+    "import": {
+      "name": "meta.import.dynamo",
+      "begin": "^\\s*(import)\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.import.dynamo"
+        }
+      },
+      "end": "$",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "name": "keyword.control.dynamo",
+          "match": "\\b(type|from|as)\\b"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "name": "variable.other.readwrite.alias.dynamo",
+          "match": "[A-Za-z_$][\\w$]*"
+        },
+        {
+          "name": "punctuation.definition.block.dynamo",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.separator.comma.dynamo",
+          "match": ","
+        },
+        {
+          "name": "punctuation.terminator.statement.dynamo",
+          "match": ";"
+        },
+        {
+          "name": "constant.language.import-export-all.dynamo",
+          "match": "\\*"
+        }
+      ]
+    },
+    "entity": {
+      "name": "meta.entity.dynamo",
+      "begin": "^\\s*(entity)\\b(?:\\s+([A-Za-z_]\\w*))?(?:\\s+(\"[^\"]*\"))?(?:\\s+(noaudit)\\b)?\\s*(\\{)?",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.entity.dynamo"
+        },
+        "2": {
+          "name": "entity.name.type.entity.dynamo"
+        },
+        "3": {
+          "name": "string.quoted.double.entity-type.dynamo"
+        },
+        "4": {
+          "name": "storage.modifier.noaudit.dynamo"
+        },
+        "5": {
+          "name": "punctuation.definition.block.begin.dynamo"
+        }
+      },
+      "end": "^\\s*(\\})|^(?=\\s*entity\\s)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.block.end.dynamo"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#key-line"
+        },
+        {
+          "include": "#query"
+        },
+        {
+          "include": "#attribute"
+        }
+      ]
+    },
+    "key-line": {
+      "name": "meta.index.dynamo",
+      "begin": "^\\s*(GSI\\d+|key(?=\\??\\s+pk\\b))(\\?)?(?=\\s|$)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.index.dynamo"
+        },
+        "2": {
+          "name": "keyword.operator.optional.dynamo"
+        }
+      },
+      "end": "$",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "name": "keyword.other.key.dynamo",
+          "match": "(?<=\\s)(pk|sk)(?=\\s|$)"
+        },
+        {
+          "include": "#template"
+        }
+      ]
+    },
+    "query": {
+      "name": "meta.query.dynamo",
+      "begin": "^\\s*(query)\\s+([A-Za-z_]\\w*)?\\s*(?=[(=])",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.query.dynamo"
+        },
+        "2": {
+          "name": "entity.name.function.query.dynamo"
+        }
+      },
+      "end": "$",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "name": "meta.parameters.dynamo",
+          "begin": "\\(",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.parameters.begin.dynamo"
+            }
+          },
+          "end": "\\)|$",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.parameters.end.dynamo"
+            }
+          },
+          "patterns": [
+            {
+              "name": "variable.parameter.dynamo",
+              "match": "[A-Za-z_]\\w*"
+            },
+            {
+              "name": "punctuation.separator.parameter.dynamo",
+              "match": ","
+            }
+          ]
+        },
+        {
+          "match": "(=)(?:\\s*(key|GSI\\d+)(?=\\s|$))?",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.assignment.dynamo"
+            },
+            "2": {
+              "name": "keyword.other.index.dynamo"
+            }
+          }
+        },
+        {
+          "name": "keyword.control.condition.dynamo",
+          "match": "(?<=\\s)(begins|equals|between|and)(?=\\s|$)"
+        },
+        {
+          "include": "#template"
+        }
+      ]
+    },
+    "template": {
+      "patterns": [
+        {
+          "name": "meta.template.expression.dynamo",
+          "match": "(\\{)([^{}\\s]*)(\\})",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.template-expression.begin.dynamo"
+            },
+            "2": {
+              "name": "variable.other.property.placeholder.dynamo"
+            },
+            "3": {
+              "name": "punctuation.definition.template-expression.end.dynamo"
+            }
+          }
+        },
+        {
+          "name": "string.unquoted.key.dynamo",
+          "match": "(?:[^\\s{}/]|/(?!/))+"
+        }
+      ]
+    },
+    "attribute": {
+      "name": "meta.attribute.dynamo",
+      "begin": "^\\s*([A-Za-z_]\\w*)(\\?)?(?=\\s|$)",
+      "beginCaptures": {
+        "1": {
+          "name": "variable.other.property.dynamo"
+        },
+        "2": {
+          "name": "keyword.operator.optional.dynamo"
+        }
+      },
+      "end": "$",
+      "patterns": [
+        {
+          "include": "#type"
+        }
+      ]
+    },
+    "type": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "name": "constant.numeric.dynamo",
+          "match": "(?<![\\w$])-?\\d+(?:\\.\\d+)?(?![\\w$])"
+        },
+        {
+          "name": "constant.language.boolean.dynamo",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "support.type.primitive.dynamo",
+          "match": "\\b(string|number|boolean|bigint|symbol|object|null|undefined|unknown|any|never|void)\\b"
+        },
+        {
+          "name": "keyword.operator.expression.dynamo",
+          "match": "\\b(keyof|typeof|readonly|infer|extends|is|unique)\\b"
+        },
+        {
+          "match": "([A-Za-z_$][\\w$]*)(\\?)?\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "variable.other.property.dynamo"
+            },
+            "2": {
+              "name": "keyword.operator.optional.dynamo"
+            },
+            "3": {
+              "name": "punctuation.separator.key-value.dynamo"
+            }
+          }
+        },
+        {
+          "name": "entity.name.type.dynamo",
+          "match": "[A-Za-z_$][\\w$]*"
+        },
+        {
+          "name": "keyword.operator.type.dynamo",
+          "match": "[|&]|=>|\\?"
+        },
+        {
+          "name": "punctuation.bracket.square.dynamo",
+          "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.bracket.angle.dynamo",
+          "match": "[<>]"
+        },
+        {
+          "name": "punctuation.bracket.curly.dynamo",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.bracket.round.dynamo",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.separator.comma.dynamo",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.dynamo",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.accessor.dynamo",
+          "match": "\\."
+        }
+      ]
+    },
+    "string": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.dynamo",
+          "begin": "\"",
+          "end": "\"|(?=$)",
+          "patterns": [
+            {
+              "name": "constant.character.escape.dynamo",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.dynamo",
+          "begin": "'",
+          "end": "'|(?=$)",
+          "patterns": [
+            {
+              "name": "constant.character.escape.dynamo",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

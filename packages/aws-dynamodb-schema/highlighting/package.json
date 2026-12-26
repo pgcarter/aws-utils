@@ -1,0 +1,41 @@
+{
+  "name": "dynamo-schema",
+  "displayName": "DynamoDB schema (.dynamo)",
+  "description": "Highlighting for @bm8/aws-dynamodb-schema's .dynamo files.",
+  "version": "1.0.0",
+  "publisher": "bm8",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pgcarter/aws-utils.git",
+    "directory": "packages/aws-dynamodb-schema/highlighting"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "dynamo",
+        "aliases": [
+          "DynamoDB schema",
+          "dynamo"
+        ],
+        "extensions": [
+          ".dynamo"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dynamo",
+        "scopeName": "source.dynamo",
+        "path": "./syntaxes/dynamo.tmLanguage.json"
+      }
+    ]
+  }
+}
