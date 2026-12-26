@@ -24,10 +24,11 @@ export const check = (source: string): CheckResult => {
     for (const entity of schema.entities) {
       const problems = validate(entity);
       for (const problem of problems) {
-        // An empty placeholder is already reported as a syntax error.
-        if (!findings.some(({ start }) => start === problem.start || start === problem.start - 1)) {
-          findings.push({ ...problem, severity: 'error' });
-        }
+        // An empty placeholder is a syntax error, and also not an attribute: report it once.
+        const isSyntaxError = schema.errors.some(
+          ({ start, length }) => problem.start >= start && problem.start < start + length,
+        );
+        if (!isSyntaxError) findings.push({ ...problem, severity: 'error' });
       }
       if (problems.length) continue;
       // What's left, such as managed and reserved names, only `defineEntity` checks.

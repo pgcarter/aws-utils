@@ -33,8 +33,8 @@ const { schema, findings } = check(source);
 for (const line of formatFindings(file!, source, findings)) console.error(line);
 const errors = findings.filter(({ severity }) => severity === 'error').length;
 const warnings = findings.length - errors;
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-const entities = count(schema.entities.length, 'entity').replace(/entitys$/, 'entities');
+const count = (n: number, noun: string, plural = `${noun}s`) => `${n} ${n === 1 ? noun : plural}`;
+const entities = count(schema.entities.length, 'entity', 'entities');
 console.log(
   findings.length
     ? `${file}: ${entities}, ${count(errors, 'error')}, ${count(warnings, 'warning')}`

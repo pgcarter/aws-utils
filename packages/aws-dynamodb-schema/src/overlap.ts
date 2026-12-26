@@ -18,8 +18,8 @@ interface Pattern {
 
 type Step = readonly [chars: Chars, rest: Pattern];
 
-/** Every character `String(number)` can use. */
-const NUMBER_CHARS = '0123456789.-+e';
+/** Every character `String(number)` can use, `NaN` and `Infinity` included. */
+const NUMBER_CHARS = '0123456789.-+eNaIfity';
 /** The overlap check takes it that a placeholder's value has no `#`, so `#` keeps a key's parts apart. */
 const VALUE: Chars = { not: '#' };
 
@@ -47,8 +47,6 @@ const toParts = ({ text, start: templateStart, placeholders }: TemplateNode, ent
   return parts;
 };
 
-const literal = (char: string): Chars => ({ only: char });
-
 const steps = ({ inside, parts }: Pattern): Step[] => {
   const stay: Step[] = inside ? [[inside, { inside, parts }]] : [];
   const [part, ...rest] = parts;
@@ -62,15 +60,16 @@ const steps = ({ inside, parts }: Pattern): Step[] => {
       // An empty value of a union: as if the part weren't there.
       if (char === undefined) return steps({ parts: rest });
       const remaining = others.join('');
-      return [[literal(char), { parts: remaining === '' ? rest : [{ text: remaining }, ...rest] }]];
+      return [[{ only: char }, { parts: remaining === '' ? rest : [{ text: remaining }, ...rest] }]];
     }),
   ];
 };
 
 const allows = (chars: Chars, char: string) => ('only' in chars ? chars.only.includes(char) : !chars.not.includes(char));
 
-const meet = (a: Chars, b: Chars): boolean =>
-  'only' in a ? [...a.only].some((char) => allows(b, char)) : 'only' in b ? meet(b, a) : true;
+/** Whether some character is in both. */
+const share = (a: Chars, b: Chars): boolean =>
+  'only' in a ? [...a.only].some((char) => allows(b, char)) : 'only' in b ? share(b, a) : true;
 
 /** Runs `search` over a graph of states, giving up on any it has already tried. */
 const reaches = <State>(start: State, search: (state: State, next: (state: State) => boolean) => boolean) => {
@@ -88,7 +87,7 @@ const reaches = <State>(start: State, search: (state: State, next: (state: State
 const canMatch = (a: readonly Part[], b: readonly Part[], isPrefix: boolean): boolean =>
   reaches<[Pattern, Pattern]>([{ parts: a }, { parts: b }], ([x, y], next) => {
     if (x.parts.length === 0 && (isPrefix || y.parts.length === 0)) return true;
-    return steps(x).some(([charsX, restX]) => steps(y).some(([charsY, restY]) => meet(charsX, charsY) && next([restX, restY])));
+    return steps(x).some(([charsX, restX]) => steps(y).some(([charsY, restY]) => share(charsX, charsY) && next([restX, restY])));
   });
 
 /** A bound as character codes, cut at its first part that isn't text, past which it's taken to be satisfied. */
@@ -127,12 +126,12 @@ const canBeBetween = (key: readonly Part[], from: readonly Part[], to: readonly 
   });
 };
 
-const indexOf = (entity: EntityNode, index: string): KeyNode | undefined =>
+const keyNode = (entity: EntityNode, index: string): KeyNode | undefined =>
   index === 'key' ? entity.key : entity.indexes.find((node) => node.index.text === index);
 
 /** Whether a query of `entity` can find items of `other`, whose index it uses is `theirs`. */
 const canReturn = (query: QueryNode, entity: EntityNode, other: EntityNode, theirs: KeyNode) => {
-  const ours = indexOf(entity, query.index.text)!;
+  const ours = keyNode(entity, query.index.text)!;
   if (!canMatch(toParts(ours.PK, entity), toParts(theirs.PK, other), false)) return false;
   const { condition } = query;
   const sortKey = toParts(theirs.SK, other);
@@ -177,7 +176,7 @@ export const overlaps = (entities: EntityNode[]): SchemaError[] => {
     }
     for (const query of entity.queries) {
       const others = entities.filter((other) => {
-        const theirs = indexOf(other, query.index.text);
+        const theirs = keyNode(other, query.index.text);
         return other !== entity && theirs && canReturn(query, entity, other, theirs);
       });
       if (others.length) {
