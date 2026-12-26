@@ -1,5 +1,15 @@
 # @bm8/aws-dynamodb
 
+## 0.6.0
+
+### Minor Changes
+
+- be774ee: Export `canMatchSortKey` and `OPERATION_NAMES`, so `@bm8/aws-dynamodb-schema` can check `.dynamo` files against the same sort key matching and operation names as `defineEntity`.
+
+### Patch Changes
+
+- @bm8/aws-core@0.6.0
+
 ## 0.5.0
 
 ### Minor Changes
