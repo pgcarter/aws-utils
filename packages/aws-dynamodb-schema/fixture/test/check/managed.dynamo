@@ -1,0 +1,6 @@
+entity Note "NOTE" {
+  noteId     string
+  createdAt  string
+
+  key  pk NOTE#{noteId}  sk NOTE
+}
