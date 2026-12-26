@@ -1,0 +1,5 @@
+entity WatchlistGroup "WATCHLIST_GROUP" {
+  groupId  string
+  import type { Holding } from './types'
+  key  pk GROUP#{groupId}  sk GROUP
+}

@@ -17,6 +17,7 @@ test.each([
   ['bad-header-then-body', '1:23', 'Expected the entity\'s type in double quotes and upper case, like "WATCHLIST_GROUP"'],
   ['comment-after-key', '3:25', 'Expected `sk` and the sort key template'],
   ['late-import', '5:1', 'Expected `import type` lines before the first entity'],
+  ['import-in-entity', '3:3', 'Expected `import type` lines before the first entity'],
 ])('%s is reported at %s, and nothing else is', async (file, position, message) => {
   const error: Error = await import(`./broken/${file}.dynamo`).then(
     () => expect.unreachable(),
