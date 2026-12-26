@@ -333,7 +333,7 @@ export const parse = (source: string): SchemaNode => {
           close();
         }
         entity = entityHeader(line, start, lineDoc);
-      } else if (first.text === 'import' && schema.entities.length) {
+      } else if (first.text === 'import' && (entity || schema.entities.length)) {
         // Imports come first, so the TypeScript the schema stands for keeps the source's order.
         words.fail('Expected `import type` lines before the first entity');
       } else if (skipping) {
