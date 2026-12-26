@@ -166,7 +166,7 @@ app-table has metadata for entities that aren't in src/table.dynamo:
 Nothing was written. Pass --prune to remove them.
 ```
 
-Pass `--prune` once you've checked those entities are gone.
+Pass `--prune` once you've checked those entities are gone. Index metadata isn't guarded the same way: an `INDEX#` item for an index no entity uses any more is removed with or without `--prune`.
 
 **A table that also has hand-written entities** (`defineEntity` calls in TypeScript) shouldn't use `dynamo sync`: it knows only the file's entities, so without `--prune` it refuses every time, and with it, it removes the others' metadata. Call `syncMetadata` from a script with all of them instead:
 

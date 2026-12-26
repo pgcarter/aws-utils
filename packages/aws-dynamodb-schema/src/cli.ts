@@ -47,7 +47,7 @@ try {
   process.exit(1);
 }
 
-const { schema, findings, entities } = check(source);
+const { schema, findings, definitions } = check(source);
 for (const line of formatFindings(file!, source, findings)) console.error(line);
 const errors = findings.filter(({ severity }) => severity === 'error').length;
 const warnings = findings.length - errors;
@@ -73,7 +73,7 @@ const client = new DynamoDBClient(values.endpoint ? { endpoint: values.endpoint 
 try {
   const { written, removed } = await syncMetadata({
     tableName: values.table!,
-    entities,
+    entities: definitions,
     client,
     // As `dynamodb-migrate` names whoever runs it.
     getActor: () => ({ id: values.actor ?? `${userInfo().username}@${hostname()}` }),
