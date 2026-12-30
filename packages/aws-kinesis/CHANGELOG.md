@@ -1,5 +1,11 @@
 # @bm8/aws-kinesis
 
+## 0.6.0
+
+### Patch Changes
+
+- @bm8/aws-core@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
